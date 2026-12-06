@@ -13,6 +13,7 @@ import com.wifinexus.database.AdminManager;
 import com.wifinexus.database.DatabaseConnection;
 import com.wifinexus.database.DeviceDAO;
 import com.wifinexus.database.DeviceValidator;
+import com.wifinexus.database.EmployeeDAO;
 import com.wifinexus.database.EnforcementAuditDAO;
 import com.wifinexus.database.SecurityAlertManager;
 import com.wifinexus.database.ServerSecurityMonitor;
@@ -62,6 +63,9 @@ public final class WifinexusWebApiServer {
     private static volatile HttpServer httpServer;
     private static volatile Instant startedAt;
     private static final DeviceDAO deviceDAO = new DeviceDAO();
+    private static final EmployeeDAO employeeDAO = new EmployeeDAO();
+    private static final Pattern EMPLOYEE_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,20}$");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static final ConcurrentHashMap<String, SessionInfo> sessions = new ConcurrentHashMap<>();
@@ -69,10 +73,12 @@ public final class WifinexusWebApiServer {
 
     private static final class SessionInfo {
         final String username;
+        final String role;
         volatile Instant expiresAt;
 
-        SessionInfo(String username, Instant expiresAt) {
+        SessionInfo(String username, String role, Instant expiresAt) {
             this.username = username;
+            this.role = role;
             this.expiresAt = expiresAt;
         }
     }
@@ -98,6 +104,7 @@ public final class WifinexusWebApiServer {
             HttpServer server = HttpServer.create(new InetSocketAddress(host, port), 0);
 
             // Public readiness & auth endpoints
+            server.createContext("/", WifinexusWebApiServer::handleRoot);
             server.createContext("/api/health", WifinexusWebApiServer::handleHealth);
             server.createContext("/api/auth/setup", WifinexusWebApiServer::handleInitialAdminSetup);
             server.createContext("/api/auth/login", WifinexusWebApiServer::handleLogin);
@@ -109,7 +116,7 @@ public final class WifinexusWebApiServer {
             server.createContext("/api/bridge/command-result", WifinexusWebApiServer::handleBridgeCommandResult);
             server.createContext("/api/bridge/scan-report", WifinexusWebApiServer::handleBridgeScanReport);
 
-            // Authenticated operational endpoints
+            // Authenticated operational endpoints (all 9 desktop SOC modules)
             server.createContext("/api/overview", WifinexusWebApiServer::handleOverview);
             server.createContext("/api/devices", WifinexusWebApiServer::handleDevices);
             server.createContext("/api/devices/update", WifinexusWebApiServer::handleUpdateDevice);
@@ -122,10 +129,17 @@ public final class WifinexusWebApiServer {
             server.createContext("/api/alerts/resolve-all", WifinexusWebApiServer::handleResolveAllAlerts);
             server.createContext("/api/network", WifinexusWebApiServer::handleNetwork);
             server.createContext("/api/network/scan", WifinexusWebApiServer::handleNetworkScan);
+            server.createContext("/api/server", WifinexusWebApiServer::handleServerMonitor);
             server.createContext("/api/esp32", WifinexusWebApiServer::handleEsp32);
             server.createContext("/api/esp32/command", WifinexusWebApiServer::handleEsp32Command);
             server.createContext("/api/database", WifinexusWebApiServer::handleDatabase);
             server.createContext("/api/audit", WifinexusWebApiServer::handleAudit);
+            server.createContext("/api/logs", WifinexusWebApiServer::handleAppLogs);
+            server.createContext("/api/logs/clear", WifinexusWebApiServer::handleClearAppLogs);
+            server.createContext("/api/employees", WifinexusWebApiServer::handleEmployees);
+            server.createContext("/api/employees/update", WifinexusWebApiServer::handleUpdateEmployee);
+            server.createContext("/api/employees/delete", WifinexusWebApiServer::handleDeleteEmployee);
+            server.createContext("/api/admins", WifinexusWebApiServer::handleAdmins);
             server.createContext("/api/info", WifinexusWebApiServer::handleInfo);
 
             server.setExecutor(Executors.newFixedThreadPool(8, r -> {
@@ -336,6 +350,16 @@ public final class WifinexusWebApiServer {
         }
     }
 
+    private static void handleRoot(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        String path = ex.getRequestURI().getPath();
+        if (!"/".equals(path) && !path.isEmpty()) {
+            sendJson(ex, 404, "{\"error\":\"Endpoint not found: " + path.replace("\"", "") + "\"}");
+            return;
+        }
+        sendJson(ex, 200, "{\"service\":\"WIFINEXUS Cloud REST API\",\"version\":\"2.4.0\",\"health\":\"/api/health\",\"frontend\":\"https://udhaya6639tech.github.io/WIFINEXUS/\"}");
+    }
+
     private static void handleHealth(HttpExchange ex) throws IOException {
         if (handleCorsAndPreflight(ex)) return;
         if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -461,12 +485,13 @@ public final class WifinexusWebApiServer {
             SECURE_RANDOM.nextBytes(tokenBytes);
             String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
             Instant expiresAt = Instant.now().plusSeconds(AppConfig.getWebApiSessionTtlMinutes() * 60L);
-            sessions.put(token, new SessionInfo(username, expiresAt));
+            sessions.put(token, new SessionInfo(username, "ADMIN", expiresAt));
 
             AppLogger.security("WEB-AUTH", "Web administrator logged in: " + username + " from " + clientKey);
             sendJson(ex, 200, "{"
                     + "\"authenticated\":true,"
                     + "\"username\":" + q(username) + ","
+                    + "\"role\":\"ADMIN\","
                     + "\"token\":" + q(token) + ","
                     + "\"expiresAt\":" + q(expiresAt.toString())
                     + "}");
@@ -505,9 +530,11 @@ public final class WifinexusWebApiServer {
         String bearer = extractBearerToken(ex);
         SessionInfo info = bearer != null ? sessions.get(bearer) : null;
         String expiresAt = info != null ? info.expiresAt.toString() : "";
+        String role = info != null ? info.role : "ADMIN";
         sendJson(ex, 200, "{"
                 + "\"authenticated\":true,"
                 + "\"username\":" + q(actor) + ","
+                + "\"role\":" + q(role) + ","
                 + "\"expiresAt\":" + q(expiresAt)
                 + "}");
     }
@@ -1235,6 +1262,290 @@ public final class WifinexusWebApiServer {
                 + "\"authenticatedUser\":" + q(actor)
                 + "}";
         sendJson(ex, 200, json);
+    }
+
+    // =========================================================================
+    // SERVER MONITOR, APPLICATION LOGS, AND ADMIN & STAFF MANAGEMENT HANDLERS
+    // =========================================================================
+
+    private static void handleServerMonitor(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            boolean cloud = AppConfig.isCloudMode();
+            boolean bridgeOnline = BridgeRelayState.isBridgeOnline();
+            BridgeRelayState.BridgeTelemetry bt = bridgeOnline ? BridgeRelayState.getLatestTelemetry() : null;
+            DatabaseConnection.DatabaseHealth db = DatabaseConnection.testConnection();
+
+            int totalLogs = db.connected ? ServerSecurityMonitor.getTotalLogCount() : 0;
+            int unauthLogs = db.connected ? ServerSecurityMonitor.getUnauthorizedCount() : 0;
+            List<Object[]> recent = db.connected ? ServerSecurityMonitor.getRecentLogs(100) : List.of();
+
+            Runtime rt = Runtime.getRuntime();
+            long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+            long maxMb = rt.maxMemory() / (1024 * 1024);
+            long uptimeSec = startedAt != null ? Math.max(0, Instant.now().getEpochSecond() - startedAt.getEpochSecond()) : 0;
+
+            StringBuilder sb = new StringBuilder("{");
+            sb.append("\"cloudMode\":").append(cloud).append(',')
+                    .append("\"bridgeConnected\":").append(bridgeOnline).append(',')
+                    .append("\"bridgeHost\":").append(q(bt != null ? bt.agentHost : "")).append(',')
+                    .append("\"tcpServerRunning\":").append(cloud ? (bt != null && bt.tcpServerRunning) : WifinexusTcpServer.isRunning()).append(',')
+                    .append("\"tcpPort\":").append(cloud && bt != null ? bt.tcpPort : WifinexusTcpServer.getPort()).append(',')
+                    .append("\"esp32Connected\":").append(cloud ? (bt != null && bt.esp32Connected) : WifinexusTcpServer.isEsp32Connected()).append(',')
+                    .append("\"webApiRunning\":").append(isRunning()).append(',')
+                    .append("\"webApiPort\":").append(AppConfig.getWebApiPort()).append(',')
+                    .append("\"uptimeSeconds\":").append(uptimeSec).append(',')
+                    .append("\"jvmUsedMb\":").append(usedMb).append(',')
+                    .append("\"jvmMaxMb\":").append(maxMb).append(',')
+                    .append("\"dbPoolIdle\":").append(DatabaseConnection.getIdlePoolSize()).append(',')
+                    .append("\"dbPoolMax\":").append(DatabaseConnection.getMaxPoolSize()).append(',')
+                    .append("\"totalConnectionLogs\":").append(totalLogs).append(',')
+                    .append("\"unauthorizedAttempts\":").append(unauthLogs).append(',')
+                    .append("\"logs\":[");
+            for (int i = 0; i < recent.size(); i++) {
+                Object[] r = recent.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{")
+                        .append("\"logId\":").append(r[0]).append(',')
+                        .append("\"ipAddress\":").append(q(String.valueOf(r[1]))).append(',')
+                        .append("\"status\":").append(q(String.valueOf(r[2]))).append(',')
+                        .append("\"description\":").append(q(String.valueOf(r[3]))).append(',')
+                        .append("\"eventTime\":").append(q(r[4] != null ? r[4].toString() : "-"))
+                        .append("}");
+            }
+            sb.append("]}");
+            sendJson(ex, 200, sb.toString());
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static void handleAppLogs(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        List<AppLogger.LogEntry> all = AppLogger.getEntries();
+        int count = Math.min(200, all.size());
+        StringBuilder sb = new StringBuilder("{\"logs\":[");
+        for (int i = 0; i < count; i++) {
+            AppLogger.LogEntry e = all.get(all.size() - 1 - i);
+            if (i > 0) sb.append(',');
+            sb.append("{")
+                    .append("\"timestamp\":").append(q(e.timestamp)).append(',')
+                    .append("\"level\":").append(q(e.level)).append(',')
+                    .append("\"component\":").append(q(e.component)).append(',')
+                    .append("\"message\":").append(q(e.message))
+                    .append("}");
+        }
+        sb.append("]}");
+        sendJson(ex, 200, sb.toString());
+    }
+
+    private static void handleClearAppLogs(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        AppLogger.clear();
+        AppLogger.security("LOGS", "Application log buffer cleared by web:" + actor);
+        sendJson(ex, 200, "{\"cleared\":true}");
+    }
+
+    private static void handleEmployees(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        String method = ex.getRequestMethod();
+        if ("GET".equalsIgnoreCase(method)) {
+            try {
+                List<String[]> rows = employeeDAO.getAllEmployees();
+                StringBuilder sb = new StringBuilder("{\"employees\":[");
+                for (int i = 0; i < rows.size(); i++) {
+                    String[] r = rows.get(i);
+                    if (i > 0) sb.append(',');
+                    sb.append("{")
+                            .append("\"employeeId\":").append(q(r[0])).append(',')
+                            .append("\"name\":").append(q(r[1])).append(',')
+                            .append("\"department\":").append(q(r[2])).append(',')
+                            .append("\"email\":").append(q(r[3])).append(',')
+                            .append("\"accessLevel\":").append(q(r[4]))
+                            .append("}");
+                }
+                sb.append("]}");
+                sendJson(ex, 200, sb.toString());
+            } catch (Exception e) {
+                sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+            }
+            return;
+        }
+
+        if ("POST".equalsIgnoreCase(method)) {
+            try {
+                Map<String, String> body = parseJsonBody(ex);
+                String id = trimOrEmpty(body.get("employeeId"));
+                String name = trimOrEmpty(body.get("name"));
+                String dept = trimOrEmpty(body.get("department"));
+                String email = trimOrEmpty(body.get("email"));
+                String level = trimOrEmpty(body.getOrDefault("accessLevel", "Standard"));
+
+                validateEmployeeInput(id, name, dept, email, level);
+                employeeDAO.addEmployee(id, name, dept, email, level);
+                AppLogger.security("STAFF", "Employee added via web:" + actor + " -> " + id);
+                sendJson(ex, 201, "{\"created\":true,\"employeeId\":" + q(id) + "}");
+            } catch (IllegalArgumentException e) {
+                sendJson(ex, 400, "{\"error\":" + q(safeMsg(e)) + "}");
+            } catch (Exception e) {
+                sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+            }
+            return;
+        }
+
+        sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+    }
+
+    private static void handleUpdateEmployee(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            Map<String, String> body = parseJsonBody(ex);
+            String id = trimOrEmpty(body.get("employeeId"));
+            String name = trimOrEmpty(body.get("name"));
+            String dept = trimOrEmpty(body.get("department"));
+            String email = trimOrEmpty(body.get("email"));
+            String level = trimOrEmpty(body.getOrDefault("accessLevel", "Standard"));
+
+            validateEmployeeInput(id, name, dept, email, level);
+            employeeDAO.updateEmployee(id, name, dept, email, level);
+            AppLogger.security("STAFF", "Employee updated via web:" + actor + " -> " + id);
+            sendJson(ex, 200, "{\"updated\":true,\"employeeId\":" + q(id) + "}");
+        } catch (IllegalArgumentException e) {
+            sendJson(ex, 400, "{\"error\":" + q(safeMsg(e)) + "}");
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static void handleDeleteEmployee(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            Map<String, String> body = parseJsonBody(ex);
+            String id = trimOrEmpty(body.get("employeeId"));
+            if (!EMPLOYEE_ID_PATTERN.matcher(id).matches()) {
+                sendJson(ex, 400, "{\"error\":\"Invalid employeeId.\"}");
+                return;
+            }
+            employeeDAO.deleteEmployee(id);
+            AppLogger.security("STAFF", "Employee deleted via web:" + actor + " -> " + id);
+            sendJson(ex, 200, "{\"deleted\":true,\"employeeId\":" + q(id) + "}");
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static void handleAdmins(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        String method = ex.getRequestMethod();
+        if ("GET".equalsIgnoreCase(method)) {
+            try {
+                List<String[]> admins = AdminManager.getAllAdmins();
+                StringBuilder sb = new StringBuilder("{\"admins\":[");
+                for (int i = 0; i < admins.size(); i++) {
+                    String[] r = admins.get(i);
+                    if (i > 0) sb.append(',');
+                    sb.append("{")
+                            .append("\"adminId\":").append(q(r[0])).append(',')
+                            .append("\"username\":").append(q(r[1])).append(',')
+                            .append("\"createdAt\":").append(q(r[2]))
+                            .append("}");
+                }
+                sb.append("]}");
+                sendJson(ex, 200, sb.toString());
+            } catch (Exception e) {
+                sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+            }
+            return;
+        }
+
+        if ("POST".equalsIgnoreCase(method)) {
+            try {
+                Map<String, String> body = parseJsonBody(ex);
+                String username = trimOrEmpty(body.get("username"));
+                String password = body.getOrDefault("password", "");
+                if (username.length() < 3 || username.length() > 50) {
+                    sendJson(ex, 400, "{\"error\":\"Username must be 3-50 characters.\"}");
+                    return;
+                }
+                if (password.length() < 8 || password.length() > 128) {
+                    sendJson(ex, 400, "{\"error\":\"Password must be at least 8 characters.\"}");
+                    return;
+                }
+                boolean ok = AdminManager.registerAdditionalAdmin(username, password);
+                if (!ok) {
+                    sendJson(ex, 409, "{\"error\":\"Could not create administrator (username may already exist).\"}");
+                    return;
+                }
+                AppLogger.security("WEB-AUTH", "Additional administrator '" + username + "' created by web:" + actor);
+                sendJson(ex, 201, "{\"created\":true,\"username\":" + q(username) + "}");
+            } catch (IllegalArgumentException e) {
+                sendJson(ex, 400, "{\"error\":" + q(safeMsg(e)) + "}");
+            } catch (Exception e) {
+                sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+            }
+            return;
+        }
+
+        sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+    }
+
+    private static void validateEmployeeInput(String id, String name, String dept, String email, String level) {
+        if (!EMPLOYEE_ID_PATTERN.matcher(id).matches()) {
+            throw new IllegalArgumentException("Employee ID must be 1-20 characters (letters, digits, ., _, -).");
+        }
+        if (name.isEmpty() || name.length() > 100) {
+            throw new IllegalArgumentException("Employee name is required (max 100 characters).");
+        }
+        if (dept.length() > 100) {
+            throw new IllegalArgumentException("Department must be 100 characters or fewer.");
+        }
+        if (!email.isEmpty() && (email.length() > 150 || !EMAIL_PATTERN.matcher(email).matches())) {
+            throw new IllegalArgumentException("Enter a valid email address.");
+        }
+        if (level.length() > 30) {
+            throw new IllegalArgumentException("Access level must be 30 characters or fewer.");
+        }
     }
 
     // =========================================================================

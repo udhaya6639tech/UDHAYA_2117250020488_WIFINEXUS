@@ -6,13 +6,13 @@
     <meta name="theme-color" content="#070d19">
     <title>WIFINEXUS | AI-Powered Corporate Wi-Fi Security System</title>
     <link rel="icon" type="image/png" href="./assets/wifinexus.png">
-    <link rel="stylesheet" href="./style.css?v=4">
+    <link rel="stylesheet" href="./style.css?v=5">
 </head>
 <body>
     <div id="mobileOverlay" class="mobile-overlay" aria-hidden="true"></div>
 
     <div class="app-shell">
-        <!-- Sidebar Navigation -->
+        <!-- Sidebar Navigation (Full 9-Module Desktop SOC Parity) -->
         <aside id="sidebar" class="sidebar" aria-label="Main Navigation">
             <div class="brand">
                 <img src="./assets/wifinexus.png" alt="WIFINEXUS Logo" class="brand-logo">
@@ -33,18 +33,27 @@
                 <button class="nav-item" data-page="accesslists">
                     <span class="nav-dot"></span><span>Authorized &amp; Unauthorized</span>
                 </button>
+                <button class="nav-item" data-page="network">
+                    <span class="nav-dot"></span><span>Network Monitor</span>
+                </button>
                 <button class="nav-item" data-page="alerts">
                     <span class="nav-dot"></span><span>Security Alerts</span>
                     <span id="navAlertBadge" class="badge badge-muted">-</span>
                 </button>
-                <button class="nav-item" data-page="network">
-                    <span class="nav-dot"></span><span>Network Monitoring</span>
+                <button class="nav-item" data-page="server">
+                    <span class="nav-dot"></span><span>Server Monitor</span>
                 </button>
                 <button class="nav-item" data-page="esp32">
-                    <span class="nav-dot"></span><span>ESP32 Status</span>
+                    <span class="nav-dot"></span><span>ESP32 Controls</span>
                 </button>
                 <button class="nav-item" data-page="database">
-                    <span class="nav-dot"></span><span>Database Status</span>
+                    <span class="nav-dot"></span><span>Database Monitor</span>
+                </button>
+                <button class="nav-item" data-page="logs">
+                    <span class="nav-dot"></span><span>Application Logs</span>
+                </button>
+                <button class="nav-item" data-page="staff">
+                    <span class="nav-dot"></span><span>Admin &amp; Staff</span>
                 </button>
                 <button class="nav-item" data-page="about">
                     <span class="nav-dot"></span><span>Application Info</span>
@@ -53,13 +62,13 @@
 
             <div class="sidebar-footer">
                 <div class="sidebar-status-box">
-                    <div class="mini-label">BACKEND CONNECTION</div>
+                    <div class="mini-label">CLOUD BACKEND</div>
                     <div id="sidebarModeText" class="mini-value text-amber">DISCONNECTED</div>
                     <div id="sidebarUserText" class="muted-text" style="font-size:0.74rem;margin-top:3px;">Not signed in</div>
                 </div>
                 <button id="openConnectModalBtn" class="btn btn-outline btn-full">Backend Settings</button>
                 <button id="logoutBtn" class="btn btn-secondary btn-full hidden">Sign Out</button>
-                <div class="version-text">WIFINEXUS Web v2.3 &middot; Live Java API</div>
+                <div class="version-text">WIFINEXUS Web v2.4 &middot; Render Cloud API</div>
             </div>
         </aside>
 
@@ -71,7 +80,7 @@
                     <button id="menuToggleBtn" class="icon-btn mobile-only" aria-label="Open Navigation">&#9776;</button>
                     <div>
                         <h1 id="pageTitle" class="page-title">Overview Dashboard</h1>
-                        <p id="pageSubtitle" class="page-subtitle">Live Java REST Backend &middot; Persistent MySQL &middot; Laptop ESP32/Nmap Bridge</p>
+                        <p id="pageSubtitle" class="page-subtitle">Independent Cloud Java Backend &middot; External Persistent MySQL &middot; Optional Hardware Bridge</p>
                     </div>
                 </div>
                 <div class="topbar-right">
@@ -84,7 +93,7 @@
             <!-- Live Connection Status Banner (Zero Demo Mode) -->
             <div id="modeBanner" class="mode-banner mode-banner-warn" role="status">
                 <div class="mode-banner-text">
-                    Checking connection to the live WIFINEXUS Java REST API...
+                    Checking connection to the deployed WIFINEXUS Cloud Java REST API...
                 </div>
                 <div class="btn-row">
                     <button id="bannerRetryBtn" class="btn btn-secondary btn-sm">Retry</button>
@@ -99,7 +108,7 @@
                         <img src="./assets/wifinexus.png" alt="WIFINEXUS Logo" class="brand-logo">
                         <div>
                             <h2 id="authPanelTitle" style="font-size:1.15rem;color:var(--cyan);">WIFINEXUS Administrator Sign-In</h2>
-                            <p class="muted-text" style="font-size:0.8rem;">Real PBKDF2-SHA256 Authentication &middot; Persistent MySQL Database</p>
+                            <p class="muted-text" style="font-size:0.8rem;">PBKDF2-SHA256 Authentication &middot; Persistent Cloud MySQL Database</p>
                         </div>
                     </div>
 
@@ -112,16 +121,16 @@
 
                     <div id="authUnavailableHelp" class="info-callout hidden">
                         <strong>BACKEND UNAVAILABLE:</strong>
-                        Could not reach the deployed WIFINEXUS Java REST API at <code id="authFailedUrl">-</code>.
-                        Verify that your cloud Docker backend (Railway / Render) is running and its HTTPS URL is configured under <strong>Backend Settings</strong>.
-                        This dashboard operates exclusively on live backend data &mdash; no simulated data is shown.
+                        Could not reach the deployed Render Java REST API at <code id="authFailedUrl">-</code>.
+                        Verify that the Render service is Live (free-tier instances may take 30&ndash;60 seconds to wake from sleep) and that the HTTPS Backend URL is configured under <strong>Backend Settings</strong>.
+                        No simulated or demo data is displayed.
                     </div>
 
                     <!-- Initial Cloud Admin Setup Form (only shown when MySQL admins table is empty) -->
                     <form id="setupForm" class="form-group hidden" style="gap:12px;">
                         <div class="info-callout">
                             <strong>First-Time Cloud Database Setup:</strong>
-                            Connected to your live MySQL database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
+                            Connected to your live external MySQL database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
                         </div>
                         <div class="form-group">
                             <label for="setupUsername">New Administrator Username</label>
@@ -176,7 +185,7 @@
                             <div class="kpi-sub">Unresolved MySQL incidents</div>
                         </div>
                         <div class="kpi-card accent-cyan">
-                            <div class="kpi-label">ESP32 / SYSTEM STATE</div>
+                            <div class="kpi-label">ESP32 / HARDWARE LINK</div>
                             <div id="kpiEspState" class="kpi-value">-</div>
                             <div id="kpiEspSub" class="kpi-sub">Checking ESP32 link...</div>
                         </div>
@@ -185,24 +194,24 @@
                     <div class="split-grid">
                         <div class="card">
                             <div class="card-header">
-                                <h2>Access Point &amp; Global Enforcement Status</h2>
+                                <h2>Access Point &amp; Enforcement Status</h2>
                                 <span id="overviewApBadge" class="badge badge-muted">LOADING</span>
                             </div>
                             <p id="overviewApSummary" class="muted-text"></p>
                             <div class="info-callout">
                                 <strong>Honest Enforcement Guarantee:</strong>
-                                WIFINEXUS separates database policy (<code>AUTHORIZED</code> / <code>UNAUTHORIZED</code>) from verified network disconnection. On a Samsung Galaxy A16 5G mobile hotspot, third-party apps cannot hold Android's system-only <code>TETHER_PRIVILEGED</code> permission, so unauthorized devices are honestly reported as <code>MONITORING ONLY</code> unless a compatible OpenWrt or FreeRADIUS access point confirms disconnection.
+                                WIFINEXUS separates database policy (<code>AUTHORIZED</code> / <code>UNAUTHORIZED</code>) from confirmed network disconnection. On a Samsung Galaxy A16 5G mobile hotspot, third-party apps cannot silently block Wi-Fi clients, so unauthorized devices are reported honestly as <code>MONITORING ONLY</code> unless a compatible OpenWrt or FreeRADIUS access point confirms disconnection.
                             </div>
                             <div class="btn-row">
                                 <button class="btn btn-primary" data-jump="devices">Manage Wi-Fi Devices</button>
-                                <button class="btn btn-secondary" data-jump="network">Network Monitoring</button>
-                                <button class="btn btn-secondary" data-jump="esp32">ESP32 Hardware Control</button>
+                                <button class="btn btn-secondary" data-jump="staff">Admin &amp; Staff</button>
+                                <button class="btn btn-secondary" data-jump="esp32">ESP32 Controls</button>
                             </div>
                         </div>
 
                         <div class="card">
                             <div class="card-header">
-                                <h2>ESP32 &amp; Laptop Bridge Status</h2>
+                                <h2>ESP32 &amp; Optional Bridge Status</h2>
                                 <span id="overviewLedLabel" class="badge badge-muted">DISCONNECTED</span>
                             </div>
                             <div class="mini-esp-preview">
@@ -214,7 +223,7 @@
                                     <span id="overviewRedLed" class="led led-red"></span>
                                     <span>GPIO 19 &middot; Red LED (ALERT)</span>
                                 </div>
-                                <div id="overviewEspConnNote" class="mini-note">Global Rule: SAFE is sent only when 0 unauthorized devices and 0 open alerts remain. No buzzer configured.</div>
+                                <div id="overviewEspConnNote" class="mini-note">Cloud dashboard &amp; MySQL run independently 24/7. Physical ESP32 LEDs activate when the optional laptop bridge is connected.</div>
                             </div>
                         </div>
                     </div>
@@ -248,7 +257,7 @@
                         <div class="card-header wrap">
                             <div>
                                 <h2>Wi-Fi Device Registry &amp; Access Control</h2>
-                                <p class="muted-text">Reads and writes directly to persistent MySQL, evaluates AP enforcement honestly, and syncs ESP32 via bridge.</p>
+                                <p class="muted-text">All changes persist directly in external cloud MySQL and sync to ESP32 when the optional bridge is online.</p>
                             </div>
                             <div class="toolbar">
                                 <select id="deviceFilterSelect" class="input-control" aria-label="Filter devices">
@@ -289,7 +298,7 @@
                                 <h2>Authorized Devices</h2>
                                 <span id="authListCount" class="badge badge-green">0</span>
                             </div>
-                            <p class="muted-text">Trusted devices approved in the MySQL registry.</p>
+                            <p class="muted-text">Trusted devices approved in the persistent MySQL registry.</p>
                             <div id="authorizedListContainer" class="device-card-list"></div>
                         </div>
 
@@ -304,7 +313,61 @@
                     </div>
                 </section>
 
-                <!-- 4. SECURITY ALERTS -->
+                <!-- 4. NETWORK MONITOR -->
+                <section id="page-network" class="page">
+                    <div class="kpi-grid">
+                        <div class="kpi-card accent-cyan">
+                            <div class="kpi-label">ACTIVE INTERFACE</div>
+                            <div id="netIface" class="kpi-value sm">-</div>
+                        </div>
+                        <div class="kpi-card accent-blue">
+                            <div class="kpi-label">LOCAL HOST IP</div>
+                            <div id="netLocalIp" class="kpi-value sm">-</div>
+                        </div>
+                        <div class="kpi-card accent-green">
+                            <div class="kpi-label">HOTSPOT GATEWAY</div>
+                            <div id="netGateway" class="kpi-value sm">-</div>
+                        </div>
+                        <div class="kpi-card accent-amber">
+                            <div class="kpi-label">SCAN SUBNET</div>
+                            <div id="netSubnet" class="kpi-value sm">-</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Live Nmap Network Discovery vs. Cloud MySQL</h2>
+                                <p id="netScanMessage" class="muted-text">Checking optional Laptop Bridge Agent status...</p>
+                            </div>
+                            <div class="btn-row">
+                                <span id="netBridgeBadge" class="badge badge-muted">BRIDGE: CHECKING</span>
+                                <button id="runNetworkScanBtn" class="btn btn-primary">Run Live Network Scan</button>
+                            </div>
+                        </div>
+                        <div class="info-callout">
+                            <strong>Independent Cloud vs. Private LAN Scanning:</strong>
+                            The Render cloud backend runs independently 24/7, but a cloud server cannot reach devices inside a private mobile hotspot subnet directly. To run live Ubuntu <code>nmap</code> scans on your hotspot LAN, start the optional outbound bridge agent (<code>./start-laptop-bridge.sh</code>).
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Detected IP</th>
+                                        <th>Hostname</th>
+                                        <th>MAC / Source</th>
+                                        <th>Registry Match</th>
+                                        <th>Registered Name</th>
+                                        <th>Security Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="networkTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 5. SECURITY ALERTS -->
                 <section id="page-alerts" class="page">
                     <div class="card">
                         <div class="card-header wrap">
@@ -341,61 +404,57 @@
                     </div>
                 </section>
 
-                <!-- 5. NETWORK MONITORING -->
-                <section id="page-network" class="page">
+                <!-- 6. SERVER MONITOR -->
+                <section id="page-server" class="page">
                     <div class="kpi-grid">
+                        <div class="kpi-card accent-green">
+                            <div class="kpi-label">CLOUD REST API</div>
+                            <div id="srvApiState" class="kpi-value sm">-</div>
+                            <div id="srvUptimeSub" class="kpi-sub">Uptime: -</div>
+                        </div>
                         <div class="kpi-card accent-cyan">
-                            <div class="kpi-label">ACTIVE INTERFACE</div>
-                            <div id="netIface" class="kpi-value sm">-</div>
+                            <div class="kpi-label">JVM MEMORY / DB POOL</div>
+                            <div id="srvJvmVal" class="kpi-value sm">-</div>
+                            <div id="srvPoolSub" class="kpi-sub">JDBC Pool: -</div>
                         </div>
                         <div class="kpi-card accent-blue">
-                            <div class="kpi-label">LOCAL HOST IP</div>
-                            <div id="netLocalIp" class="kpi-value sm">-</div>
+                            <div class="kpi-label">CONNECTION LOGS</div>
+                            <div id="srvTotalLogs" class="kpi-value">-</div>
+                            <div class="kpi-sub">Recorded in MySQL</div>
                         </div>
-                        <div class="kpi-card accent-green">
-                            <div class="kpi-label">HOTSPOT GATEWAY</div>
-                            <div id="netGateway" class="kpi-value sm">-</div>
-                        </div>
-                        <div class="kpi-card accent-amber">
-                            <div class="kpi-label">SCAN SUBNET</div>
-                            <div id="netSubnet" class="kpi-value sm">-</div>
+                        <div class="kpi-card accent-red">
+                            <div class="kpi-label">UNAUTHORIZED ATTEMPTS</div>
+                            <div id="srvUnauthLogs" class="kpi-value">-</div>
+                            <div class="kpi-sub">Rejected TCP connections</div>
                         </div>
                     </div>
 
                     <div class="card">
                         <div class="card-header wrap">
                             <div>
-                                <h2>Live Nmap Network Discovery vs. MySQL Registry</h2>
-                                <p id="netScanMessage" class="muted-text">Checking Laptop Bridge Agent status...</p>
+                                <h2>Server Security &amp; TCP Connection Logs (<code>server_security_logs</code>)</h2>
+                                <p class="muted-text">Real connection audit history stored in MySQL alongside live Docker API runtime metrics.</p>
                             </div>
-                            <div class="btn-row">
-                                <span id="netBridgeBadge" class="badge badge-muted">BRIDGE: CHECKING</span>
-                                <button id="runNetworkScanBtn" class="btn btn-primary">Run Live Network Scan</button>
-                            </div>
-                        </div>
-                        <div class="info-callout">
-                            <strong>Private Hotspot Scanning Architecture:</strong>
-                            A cloud container cannot directly scan your private mobile hotspot subnet (<code>10.44.22.0/24</code>). When your Ubuntu laptop runs the authenticated outbound <strong>Laptop Bridge Agent</strong> (<code>./start-laptop-bridge.sh</code>), clicking <strong>Run Live Network Scan</strong> dispatches a real Ubuntu <code>nmap</code> scan on your laptop and uploads real discovered hosts for comparison against Cloud MySQL.
+                            <span id="srvTcpBadge" class="badge badge-muted">TCP 5000: CHECKING</span>
                         </div>
                         <div class="table-wrap">
                             <table class="data-table">
                                 <thead>
                                     <tr>
-                                        <th>Detected IP</th>
-                                        <th>Hostname</th>
-                                        <th>MAC / Source</th>
-                                        <th>Registry Match</th>
-                                        <th>Registered Name</th>
-                                        <th>Security Status</th>
+                                        <th>Log ID</th>
+                                        <th>Client IP</th>
+                                        <th>Connection Status</th>
+                                        <th>Description</th>
+                                        <th>Timestamp</th>
                                     </tr>
                                 </thead>
-                                <tbody id="networkTableBody"></tbody>
+                                <tbody id="serverLogsBody"></tbody>
                             </table>
                         </div>
                     </div>
                 </section>
 
-                <!-- 6. ESP32 STATUS -->
+                <!-- 7. ESP32 CONTROLS -->
                 <section id="page-esp32" class="page">
                     <div class="split-grid">
                         <div class="card">
@@ -419,14 +478,14 @@
                                         <span id="espGreenLed" class="led led-green"></span>
                                         <div>
                                             <strong>GREEN LED (GPIO 18)</strong>
-                                            <div id="espGreenState" class="muted-text">Waiting for live ESP32 state</div>
+                                            <div id="espGreenState" class="muted-text">Disconnected (hardware state unverified)</div>
                                         </div>
                                     </div>
                                     <div class="led-box">
                                         <span id="espRedLed" class="led led-red"></span>
                                         <div>
                                             <strong>RED LED (GPIO 19)</strong>
-                                            <div id="espRedState" class="muted-text">Waiting for live ESP32 state</div>
+                                            <div id="espRedState" class="muted-text">Disconnected (hardware state unverified)</div>
                                         </div>
                                     </div>
                                 </div>
@@ -472,7 +531,7 @@
                     </div>
                 </section>
 
-                <!-- 7. DATABASE STATUS -->
+                <!-- 8. DATABASE MONITOR -->
                 <section id="page-database" class="page">
                     <div class="kpi-grid">
                         <div class="kpi-card accent-green">
@@ -495,10 +554,10 @@
 
                     <div class="card">
                         <div class="card-header">
-                            <h2>Live MySQL Table Diagnostics</h2>
-                            <span class="badge badge-cyan">PreparedStatement Only</span>
+                            <h2>Live External MySQL Table Diagnostics</h2>
+                            <span class="badge badge-cyan">Pooled JDBC + PreparedStatement</span>
                         </div>
-                        <p class="muted-text">Database credentials remain strictly inside cloud environment variables (never exposed to the browser or committed to GitHub).</p>
+                        <p class="muted-text">Database credentials remain strictly inside Render environment variables (never exposed to the browser or committed to GitHub).</p>
                         <div class="table-wrap">
                             <table class="data-table">
                                 <thead>
@@ -537,29 +596,133 @@
                     </div>
                 </section>
 
-                <!-- 8. APPLICATION INFO -->
+                <!-- 9. APPLICATION LOGS -->
+                <section id="page-logs" class="page">
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Live Backend Application Logs</h2>
+                                <p class="muted-text">Real password-redacted runtime events streamed from the deployed Java backend.</p>
+                            </div>
+                            <div class="toolbar">
+                                <select id="logLevelFilter" class="input-control" aria-label="Filter log level">
+                                    <option value="ALL">All Levels</option>
+                                    <option value="SECURITY">SECURITY</option>
+                                    <option value="ERROR">ERROR</option>
+                                    <option value="WARN">WARN</option>
+                                    <option value="INFO">INFO</option>
+                                </select>
+                                <input id="logSearchInput" type="search" class="input-control" placeholder="Filter component or message...">
+                                <button id="clearLogsBtn" class="btn btn-secondary">Clear Buffer</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp</th>
+                                        <th>Level</th>
+                                        <th>Component</th>
+                                        <th>Message</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="appLogsBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 10. ADMIN & STAFF MANAGEMENT -->
+                <section id="page-staff" class="page">
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Corporate Staff Directory (MySQL <code>employees</code>)</h2>
+                                <p class="muted-text">Add, edit, and remove employee records directly in the persistent cloud database.</p>
+                            </div>
+                            <button id="openAddEmployeeBtn" class="btn btn-primary">+ Add Employee</button>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Employee ID</th>
+                                        <th>Name</th>
+                                        <th>Department</th>
+                                        <th>Email</th>
+                                        <th>Access Level</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="employeesTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="split-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Registered Administrators (<code>admins</code>)</h2>
+                                <span class="badge badge-cyan">PBKDF2-SHA256</span>
+                            </div>
+                            <div class="table-wrap">
+                                <table class="data-table compact">
+                                    <thead>
+                                        <tr>
+                                            <th>ID</th>
+                                            <th>Username</th>
+                                            <th>Created At</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="adminsTableBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Add Administrator Account</h2>
+                                <span class="badge badge-green">Role: ADMIN</span>
+                            </div>
+                            <form id="addAdminForm" class="form-group" style="gap:10px;">
+                                <div class="form-group">
+                                    <label for="newAdminUser">Username (3&ndash;50 chars)</label>
+                                    <input id="newAdminUser" type="text" class="input-control" minlength="3" maxlength="50" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="newAdminPass">Password (min 8 chars)</label>
+                                    <input id="newAdminPass" type="password" class="input-control" minlength="8" maxlength="128" required>
+                                </div>
+                                <div id="addAdminFeedback" class="form-feedback"></div>
+                                <button id="addAdminBtn" type="submit" class="btn btn-primary">Create Administrator</button>
+                            </form>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 11. APPLICATION INFO -->
                 <section id="page-about" class="page">
                     <div class="card">
                         <div class="card-header">
                             <h2>Live Cloud Backend Runtime Information</h2>
-                            <span class="badge badge-green">LIVE JAVA API</span>
+                            <span class="badge badge-green">INDEPENDENT RENDER DOCKER API</span>
                         </div>
                         <div id="runtimeInfoGrid" class="info-kv-grid"></div>
                     </div>
 
                     <div class="card">
                         <div class="card-header">
-                            <h2>Cloud + Private Hotspot Bridge Architecture</h2>
+                            <h2>Independent Cloud Architecture (No Desktop JAR Required)</h2>
                         </div>
                         <p class="muted-text">
-                            GitHub Pages hosts the permanent HTTPS frontend. The containerized Java 21 REST backend runs in Docker on the cloud connected to a persistent external MySQL database. Because cloud servers cannot reach devices on a private Samsung Galaxy A16 5G hotspot directly, the Ubuntu laptop runs the outbound HTTPS <strong>Laptop Bridge Agent</strong> (<code>./start-laptop-bridge.sh</code>) to securely bridge physical ESP32 TCP port 5000 communication and live Ubuntu Nmap subnet scans.
+                            GitHub Pages hosts the permanent HTTPS frontend, communicating directly over HTTPS with the containerized Java 21 REST backend running on Render and backed by a persistent external MySQL-compatible database. The web dashboard operates 24/7 even when your laptop is switched off or the desktop JAR is closed. An optional outbound HTTPS Laptop Bridge Agent (<code>./start-laptop-bridge.sh</code>) is only needed when you want physical ESP32 LED/OLED control or live local hotspot Nmap scans.
                         </p>
                         <div class="module-grid">
-                            <div class="module-item"><strong>Containerized Java 21 Backend</strong><span>Multi-stage Alpine <code>Dockerfile</code>, <code>docker-compose.yml</code>, <code>railway.json</code>, and <code>render.yaml</code></span></div>
-                            <div class="module-item"><strong>PBKDF2 Admin Auth &amp; Rate Limiting</strong><span>MySQL-backed PBKDF2-SHA256 login, Bearer sessions, login rate limits, strict input validation</span></div>
-                            <div class="module-item"><strong>Persistent External MySQL</strong><span>Real persistent tables: <code>devices</code>, <code>security_alerts</code>, <code>enforcement_audit_logs</code>, <code>admins</code></span></div>
-                            <div class="module-item"><strong>Outbound HTTPS Laptop Bridge</strong><span>Authenticated with <code>X-WIFINEXUS-BRIDGE-TOKEN</code>; bridges local ESP32 port 5000 &amp; Ubuntu Nmap</span></div>
-                            <div class="module-item"><strong>Preserved Desktop Swing JAR</strong><span>Standalone <code>WIFINEXUS.jar</code> + Eclipse <code>com.wifinexus.Main</code> remain fully operational</span></div>
+                            <div class="module-item"><strong>Independent Docker Backend</strong><span>Java 21 Alpine container on Render with pooled JDBC, dynamic <code>$PORT</code>, and <code>/api/health</code></span></div>
+                            <div class="module-item"><strong>PBKDF2 Auth &amp; Rate Limiting</strong><span>MySQL-backed PBKDF2-SHA256 login, Bearer sessions, login rate limits, strict input validation</span></div>
+                            <div class="module-item"><strong>Persistent External MySQL</strong><span>Real persistent tables: <code>devices</code>, <code>employees</code>, <code>security_alerts</code>, <code>server_security_logs</code>, <code>enforcement_audit_logs</code>, <code>admins</code></span></div>
+                            <div class="module-item"><strong>Optional Hardware Bridge</strong><span>Outbound HTTPS agent (<code>X-WIFINEXUS-BRIDGE-TOKEN</code>) for physical ESP32 port 5000 &amp; Ubuntu Nmap</span></div>
+                            <div class="module-item"><strong>Preserved Desktop Swing JAR</strong><span>Standalone <code>WIFINEXUS.jar</code> + Eclipse <code>com.wifinexus.Main</code> remain completely independent</span></div>
                             <div class="module-item"><strong>ESP32 + Android Companion</strong><span>ESP-IDF 6.1.1 (GPIO 18/19 LEDs + OLED, no buzzer) and Samsung Galaxy A16 5G APK preserved</span></div>
                         </div>
                     </div>
@@ -573,15 +736,15 @@
     <div id="connectModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
         <div class="modal-card">
             <div class="card-header">
-                <h2 id="connectModalTitle">WIFINEXUS Java Backend URL</h2>
+                <h2 id="connectModalTitle">WIFINEXUS Cloud Backend URL</h2>
                 <button class="icon-btn" data-close-modal="connectModal">&times;</button>
             </div>
             <p class="muted-text">
-                Enter the permanent HTTPS URL of your deployed WIFINEXUS Docker backend (Railway / Render), or <code>http://127.0.0.1:8085</code> for local Docker/laptop testing.
+                Enter the permanent HTTPS URL of your deployed Render Docker backend (e.g. <code>https://wifinexus-backend.onrender.com</code>). Do not enter a GitHub Pages URL.
             </p>
             <div class="form-group">
-                <label for="backendUrlInput">Backend API Base URL (HTTPS in production)</label>
-                <input id="backendUrlInput" type="url" class="input-control" placeholder="https://wifinexus-backend.up.railway.app">
+                <label for="backendUrlInput">Backend API Base URL (HTTPS)</label>
+                <input id="backendUrlInput" type="url" class="input-control" placeholder="https://wifinexus-backend.onrender.com">
             </div>
             <div id="connectModalFeedback" class="form-feedback"></div>
             <div class="btn-row end">
@@ -644,8 +807,48 @@
         </div>
     </div>
 
+    <!-- Add / Edit Employee Modal (Live MySQL CRUD) -->
+    <div id="employeeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="employeeModalTitle">
+        <div class="modal-card">
+            <div class="card-header">
+                <h2 id="employeeModalTitle">Add Employee</h2>
+                <button class="icon-btn" data-close-modal="employeeModal">&times;</button>
+            </div>
+            <div class="form-group">
+                <label for="empIdInput">Employee ID (1&ndash;20 chars)</label>
+                <input id="empIdInput" type="text" class="input-control" placeholder="e.g. EMP002">
+            </div>
+            <div class="form-group">
+                <label for="empNameInput">Full Name</label>
+                <input id="empNameInput" type="text" class="input-control" placeholder="e.g. Priya Nair">
+            </div>
+            <div class="form-group">
+                <label for="empDeptInput">Department</label>
+                <input id="empDeptInput" type="text" class="input-control" placeholder="e.g. Network Security">
+            </div>
+            <div class="form-group">
+                <label for="empEmailInput">Email</label>
+                <input id="empEmailInput" type="email" class="input-control" placeholder="name@company.com">
+            </div>
+            <div class="form-group">
+                <label for="empAccessInput">Access Level</label>
+                <select id="empAccessInput" class="input-control">
+                    <option value="Standard">Standard</option>
+                    <option value="Elevated">Elevated</option>
+                    <option value="Admin">Admin</option>
+                    <option value="Restricted">Restricted</option>
+                </select>
+            </div>
+            <div id="employeeModalFeedback" class="form-feedback"></div>
+            <div class="btn-row end">
+                <button class="btn btn-secondary" data-close-modal="employeeModal">Cancel</button>
+                <button id="saveEmployeeBtn" class="btn btn-primary">Save Employee</button>
+            </div>
+        </div>
+    </div>
+
     <div id="toast" class="toast hidden" role="alert"></div>
 
-    <script src="./app.js?v=4"></script>
+    <script src="./app.js?v=5"></script>
 </body>
 </html>

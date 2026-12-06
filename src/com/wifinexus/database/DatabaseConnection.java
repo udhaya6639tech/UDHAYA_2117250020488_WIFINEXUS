@@ -3,6 +3,8 @@ package com.wifinexus.database;
 import com.wifinexus.config.AppConfig;
 import com.wifinexus.config.AppLogger;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
@@ -12,10 +14,27 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DatabaseConnection {
 
+    private static final int MAX_POOL_SIZE = 6;
+    private static final long MAX_IDLE_MS = 180_000L;
+
+    private static final class PooledSlot {
+        final Connection raw;
+        final long returnedAtMs;
+        final String urlKey;
+
+        PooledSlot(Connection raw, String urlKey) {
+            this.raw = raw;
+            this.urlKey = urlKey;
+            this.returnedAtMs = System.currentTimeMillis();
+        }
+    }
+
+    private static final ArrayBlockingQueue<PooledSlot> pool = new ArrayBlockingQueue<>(MAX_POOL_SIZE);
     private static final AtomicBoolean schemaInitialized = new AtomicBoolean(false);
 
     static {
@@ -52,7 +71,89 @@ public class DatabaseConnection {
         String url = AppConfig.getDbUrl();
         String user = AppConfig.getDbUser();
         String password = AppConfig.getDbPassword();
-        return DriverManager.getConnection(url, user, password);
+        String urlKey = url + "|" + user;
+
+        // Reuse a validated idle connection from the pool when available
+        PooledSlot slot;
+        while ((slot = pool.poll()) != null) {
+            boolean fresh = (System.currentTimeMillis() - slot.returnedAtMs) < MAX_IDLE_MS;
+            if (fresh && urlKey.equals(slot.urlKey) && isConnectionHealthy(slot.raw)) {
+                return wrapPooledConnection(slot.raw, urlKey);
+            }
+            closeQuietly(slot.raw);
+        }
+
+        Connection raw = DriverManager.getConnection(url, user, password);
+        return wrapPooledConnection(raw, urlKey);
+    }
+
+    public static int getIdlePoolSize() {
+        return pool.size();
+    }
+
+    public static int getMaxPoolSize() {
+        return MAX_POOL_SIZE;
+    }
+
+    public static void clearPool() {
+        PooledSlot slot;
+        while ((slot = pool.poll()) != null) {
+            closeQuietly(slot.raw);
+        }
+    }
+
+    private static boolean isConnectionHealthy(Connection con) {
+        try {
+            return con != null && !con.isClosed() && con.isValid(2);
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    private static void closeQuietly(Connection con) {
+        if (con != null) {
+            try {
+                con.close();
+            } catch (SQLException ignored) {
+            }
+        }
+    }
+
+    private static Connection wrapPooledConnection(Connection raw, String urlKey) {
+        AtomicBoolean logicalClosed = new AtomicBoolean(false);
+        return (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    if ("close".equals(name)) {
+                        if (logicalClosed.compareAndSet(false, true)) {
+                            try {
+                                if (!raw.isClosed()) {
+                                    if (!raw.getAutoCommit()) {
+                                        raw.rollback();
+                                        raw.setAutoCommit(true);
+                                    }
+                                    if (!pool.offer(new PooledSlot(raw, urlKey))) {
+                                        closeQuietly(raw);
+                                    }
+                                }
+                            } catch (SQLException e) {
+                                closeQuietly(raw);
+                            }
+                        }
+                        return null;
+                    }
+                    if ("isClosed".equals(name)) {
+                        return logicalClosed.get() || raw.isClosed();
+                    }
+                    try {
+                        return method.invoke(raw, args);
+                    } catch (InvocationTargetException ite) {
+                        throw ite.getCause();
+                    }
+                }
+        );
     }
 
     public static String getSanitizedUrl() {

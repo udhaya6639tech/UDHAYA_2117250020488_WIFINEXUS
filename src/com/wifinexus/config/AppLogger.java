@@ -107,7 +107,9 @@ public final class AppLogger {
                 AppConfig.getRadiusDbPassword(),
                 AppConfig.getRadiusCoaSecret(),
                 AppConfig.getAndroidToken(),
-                AppConfig.getWebApiToken()
+                AppConfig.getWebApiToken(),
+                AppConfig.getBridgeToken(),
+                AppConfig.getBootstrapAdminPassword()
         };
         for (String secret : secrets) {
             if (secret != null && !secret.isEmpty() && sanitized.contains(secret)) {
