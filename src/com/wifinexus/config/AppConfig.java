@@ -143,15 +143,34 @@ public final class AppConfig {
     }
 
     public static String getDbUrl() {
-        return get(
-                "db.url",
-                "WIFINEXUS_DB_URL",
-                "jdbc:mysql://localhost:3306/wifinexus?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=15000"
-        );
+        String explicit = get("db.url", "WIFINEXUS_DB_URL", "");
+        if (!explicit.isBlank()) {
+            return explicit;
+        }
+        // Support Railway / cloud standard MYSQLHOST, MYSQLPORT, MYSQLDATABASE env vars automatically
+        String mysqlHost = System.getenv("MYSQLHOST");
+        if (mysqlHost != null && !mysqlHost.isBlank()) {
+            String mysqlPort = System.getenv("MYSQLPORT");
+            String port = (mysqlPort != null && !mysqlPort.isBlank()) ? mysqlPort.trim() : "3306";
+            String mysqlDb = System.getenv("MYSQLDATABASE");
+            String dbName = (mysqlDb != null && !mysqlDb.isBlank()) ? mysqlDb.trim() : "railway";
+            String sslMode = get("db.ssl.mode", "WIFINEXUS_DB_SSL_MODE", "PREFERRED");
+            return "jdbc:mysql://" + mysqlHost.trim() + ":" + port + "/" + dbName
+                    + "?sslMode=" + sslMode + "&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=8000&socketTimeout=20000";
+        }
+        return "jdbc:mysql://localhost:3306/wifinexus?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=15000";
     }
 
     public static String getDbUser() {
-        return get("db.user", "WIFINEXUS_DB_USER", "wifinexus_user");
+        String explicit = get("db.user", "WIFINEXUS_DB_USER", "");
+        if (!explicit.isBlank()) {
+            return explicit;
+        }
+        String mysqlUser = System.getenv("MYSQLUSER");
+        if (mysqlUser != null && !mysqlUser.isBlank()) {
+            return mysqlUser.trim();
+        }
+        return "wifinexus_user";
     }
 
     public static String getDbPassword() {
@@ -159,6 +178,10 @@ public final class AppConfig {
         String envVal = System.getenv("WIFINEXUS_DB_PASSWORD");
         if (envVal != null) {
             return envVal;
+        }
+        String mysqlPass = System.getenv("MYSQLPASSWORD");
+        if (mysqlPass != null && !mysqlPass.isBlank()) {
+            return mysqlPass;
         }
         String propVal = properties.getProperty("db.password");
         return propVal != null ? propVal : "";
@@ -294,21 +317,76 @@ public final class AppConfig {
         return Math.max(2, getInt("ap.android.timeout.seconds", "WIFINEXUS_ANDROID_TIMEOUT", 8));
     }
 
-    // Optional local Web Dashboard REST API settings
+    // Web Dashboard REST API settings
     public static boolean isWebApiEnabled() {
         return getBoolean("web.api.enabled", "WIFINEXUS_WEB_API_ENABLED", true);
     }
 
     public static String getWebApiHost() {
+        if (isCloudMode()) {
+            return get("web.api.host", "WIFINEXUS_WEB_API_HOST", "0.0.0.0");
+        }
         return get("web.api.host", "WIFINEXUS_WEB_API_HOST", "127.0.0.1");
     }
 
     public static int getWebApiPort() {
-        return getInt("web.api.port", "WIFINEXUS_WEB_API_PORT", 8085);
+        String explicit = System.getenv("WIFINEXUS_WEB_API_PORT");
+        if (explicit != null && !explicit.isBlank()) {
+            try {
+                return Integer.parseInt(explicit.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        // Standard PaaS PORT env var (Render, Railway, Fly.io, Cloud Run)
+        String paasPort = System.getenv("PORT");
+        if (paasPort != null && !paasPort.isBlank()) {
+            try {
+                return Integer.parseInt(paasPort.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return getInt("web.api.port", null, 8085);
     }
 
     public static String getWebApiToken() {
         return getSecret("web.api.token", "WIFINEXUS_WEB_API_TOKEN");
+    }
+
+    public static String getWebApiAllowedOrigins() {
+        return get(
+                "web.api.allowed.origins",
+                "WIFINEXUS_WEB_API_ALLOWED_ORIGINS",
+                "https://udhaya6639tech.github.io,http://127.0.0.1,http://localhost"
+        );
+    }
+
+    public static int getWebApiSessionTtlMinutes() {
+        return Math.max(15, getInt("web.api.session.ttl.minutes", "WIFINEXUS_WEB_API_SESSION_TTL", 480));
+    }
+
+    // Cloud & Laptop-Side Bridge Agent settings
+    public static boolean isCloudMode() {
+        return getBoolean("cloud.mode", "WIFINEXUS_CLOUD_MODE", false);
+    }
+
+    public static String getBridgeToken() {
+        return getSecret("bridge.token", "WIFINEXUS_BRIDGE_TOKEN");
+    }
+
+    public static String getBridgeCloudUrl() {
+        return get("bridge.cloud.url", "WIFINEXUS_CLOUD_URL", "");
+    }
+
+    public static int getBridgePollIntervalMs() {
+        return Math.max(1500, getInt("bridge.poll.interval.ms", "WIFINEXUS_BRIDGE_POLL_MS", 2500));
+    }
+
+    public static String getBootstrapAdminUser() {
+        return get("admin.bootstrap.user", "WIFINEXUS_BOOTSTRAP_ADMIN_USER", "");
+    }
+
+    public static String getBootstrapAdminPassword() {
+        return getSecret("admin.bootstrap.password", "WIFINEXUS_BOOTSTRAP_ADMIN_PASS");
     }
 
     private static String getSecret(String key, String envVar) {

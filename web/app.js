@@ -2,149 +2,44 @@
     "use strict";
 
     // =========================================================================
-    // STATE & HONEST DEMO DATASET (Clearly labelled as DEMO DATA)
+    // LIVE-ONLY APPLICATION STATE (Zero Simulated / Demo Data)
     // =========================================================================
+    const STORAGE_KEY_URL = "wifinexus_custom_backend_url";
+    const STORAGE_KEY_PUBLISHED = "wifinexus_last_published_url";
+    const SESSION_KEY_TOKEN = "wifinexus_session_token";
+    const SESSION_KEY_USER = "wifinexus_session_user";
+
     const state = {
-        liveMode: false,
-        backendUrl: sessionStorage.getItem("wifinexus_backend_url") || "",
-        apiToken: sessionStorage.getItem("wifinexus_api_token") || "",
+        connectionState: "DISCONNECTED", // CONNECTED | DISCONNECTED | BACKEND_UNAVAILABLE
+        authenticated: false,
+        username: sessionStorage.getItem(SESSION_KEY_USER) || "",
+        sessionToken: sessionStorage.getItem(SESSION_KEY_TOKEN) || "",
+        publishedBackendUrl: "",
+        backendUrl: "",
         currentPage: "overview",
-        apMode: "MONITORING_ONLY",
-        apSummary: "Samsung Galaxy A16 5G Mobile Hotspot (SSID: UV, Gateway: 10.44.22.34) — Monitoring Only",
-        apSupportsEnforcement: false,
-        devices: [
-            {
-                deviceId: "ESP001",
-                deviceName: "WIFINEXUS ESP32 Controller (Demo)",
-                macAddress: "A4:CF:12:9B:40:11",
-                ipAddress: "10.44.22.225",
-                deviceType: "ESP32",
-                authorizationStatus: "AUTHORIZED",
-                enforcementStatus: "MONITORING_ONLY",
-                connectionStatus: "Online",
-                lastSeen: "Demo Live",
-                enforcementResponse: "Infrastructure controller (protected)",
-                enforcementError: ""
-            },
-            {
-                deviceId: "UDHAYA",
-                deviceName: "Admin Ubuntu Laptop (Demo)",
-                macAddress: "3C:0A:F3:F7:2A:29",
-                ipAddress: "10.44.22.131",
-                deviceType: "Laptop",
-                authorizationStatus: "AUTHORIZED",
-                enforcementStatus: "MONITORING_ONLY",
-                connectionStatus: "Online",
-                lastSeen: "Demo Live",
-                enforcementResponse: "Administrator host (protected)",
-                enforcementError: ""
-            },
-            {
-                deviceId: "DEV104",
-                deviceName: "Unrecognized Mobile Client (Demo)",
-                macAddress: "D2:48:9A:11:C3:08",
-                ipAddress: "10.44.22.160",
-                deviceType: "Mobile",
-                authorizationStatus: "UNAUTHORIZED",
-                enforcementStatus: "MONITORING_ONLY",
-                connectionStatus: "Online",
-                lastSeen: "Demo Sample",
-                enforcementResponse: "MONITORING ONLY – NETWORK ENFORCEMENT NOT SUPPORTED",
-                enforcementError: "Samsung hotspot restricts external disconnection; Android companion notification sent."
-            },
-            {
-                deviceId: "DEV108",
-                deviceName: "Authorized Lab Workstation (Demo)",
-                macAddress: "88:A4:C2:55:19:4E",
-                ipAddress: "10.44.22.145",
-                deviceType: "Laptop",
-                authorizationStatus: "AUTHORIZED",
-                enforcementStatus: "MONITORING_ONLY",
-                connectionStatus: "Offline",
-                lastSeen: "Demo Sample",
-                enforcementResponse: "MONITORING ONLY – NETWORK ENFORCEMENT NOT SUPPORTED",
-                enforcementError: ""
-            }
-        ],
-        alerts: [
-            {
-                alertId: 501,
-                deviceIp: "10.44.22.160",
-                alertType: "UNAUTHORIZED DEVICE",
-                description: "[DEMO] Unrecognized Mobile Client marked UNAUTHORIZED [MONITORING_ONLY]",
-                alertTime: "Demo Sample",
-                status: "Unresolved",
-                resolvedBy: "-"
-            },
-            {
-                alertId: 500,
-                deviceIp: "10.44.22.225",
-                alertType: "SAFE",
-                description: "[DEMO] ESP32 controller connected on TCP port 5000",
-                alertTime: "Demo Sample",
-                status: "Resolved",
-                resolvedBy: "admin"
-            }
-        ],
-        network: {
-            interfaceName: "wlp1s0 (Demo)",
-            localIp: "10.44.22.131",
-            gatewayIp: "10.44.22.34",
-            scanSubnet: "10.44.22.0/24",
-            lastMessage: "DEMO MODE: Simulated Nmap subnet discovery sample. Connect local Java backend for real Ubuntu Nmap scans.",
-            detected: [
-                { ipAddress: "10.44.22.34", hostname: "galaxy-a16-hotspot", macAddress: "Sample Gateway", registered: false, registeredName: "-", authorizationStatus: "Gateway (Hotspot)" },
-                { ipAddress: "10.44.22.131", hostname: "ubuntu-inspiron", macAddress: "3C:0A:F3:F7:2A:29", registered: true, registeredName: "Admin Ubuntu Laptop (Demo)", authorizationStatus: "AUTHORIZED" },
-                { ipAddress: "10.44.22.225", hostname: "wifinexus-esp32", macAddress: "A4:CF:12:9B:40:11", registered: true, registeredName: "WIFINEXUS ESP32 Controller (Demo)", authorizationStatus: "AUTHORIZED" },
-                { ipAddress: "10.44.22.160", hostname: "unknown-android", macAddress: "D2:48:9A:11:C3:08", registered: true, registeredName: "Unrecognized Mobile Client (Demo)", authorizationStatus: "UNAUTHORIZED (MONITORING_ONLY)" }
-            ]
-        },
-        esp32: {
-            serverRunning: true,
-            port: 5000,
-            connected: true,
-            esp32Ip: "10.44.22.225",
-            lastHeartbeat: "Simulated PING/PONG (Demo)",
-            lastCommand: "ALERT",
-            events: [
-                "[DEMO] TCP Server listening on 0.0.0.0:5000",
-                "[DEMO] ESP32 connected from 10.44.22.225",
-                "[DEMO] RX <- PING | TX -> PONG",
-                "[DEMO] Global state -> ALERT (1 open alert, 1 unauthorized device)",
-                "[DEMO] TX -> ALERT (Red LED GPIO19 ON, Green LED GPIO18 OFF)"
-            ]
-        },
-        database: {
-            connected: false,
-            catalog: "wifinexus",
-            serverVersion: "MySQL 8.4 (Requires Local Backend)",
-            latencyMs: 0,
-            tables: {
-                devices: 4,
-                security_alerts: 2,
-                enforcement_audit_logs: 4,
-                access_point_config: 1,
-                admins: 1,
-                server_security_logs: 12,
-                employees: 1
-            }
-        }
+        editingDeviceId: null,
+        health: null,
+        overview: null,
+        devices: [],
+        alerts: [],
+        network: null,
+        esp32: null,
+        database: null,
+        auditLogs: [],
+        info: null
     };
 
     const PAGE_META = {
-        overview: ["Overview Dashboard", "Real-time corporate Wi-Fi security metrics and global ESP32 status"],
-        devices: ["Wi-Fi Devices", "Manage AUTHORIZED and UNAUTHORIZED devices with honest AP enforcement states"],
-        accesslists: ["Authorized & Unauthorized Lists", "Side-by-side policy view of trusted vs. unauthorized Wi-Fi clients"],
-        alerts: ["Security Alerts", "Track and resolve unauthorized device alerts and access attempts"],
-        network: ["Network Monitoring", "Nmap subnet discovery compared against the MySQL device registry"],
-        esp32: ["ESP32 Hardware Status", "ESP32-WROOM-32 DevKit V1 (GPIO 18/19 LEDs + GPIO 21/22 OLED, TCP Port 5000)"],
-        database: ["Database Status", "MySQL 8.4 schema diagnostics and row counts (credentials never exposed)"],
-        about: ["Application Information", "Architecture, modules, and Browser Demo vs. Local Backend capabilities"]
+        overview: ["Overview Dashboard", "Live Cloud Java API, Persistent MySQL, and Laptop Bridge Telemetry"],
+        devices: ["Wi-Fi Devices", "Manage real MySQL devices with honest AP enforcement states"],
+        accesslists: ["Authorized & Unauthorized Lists", "Live policy view backed by persistent MySQL"],
+        alerts: ["Security Alerts", "Track and resolve live MySQL security incidents"],
+        network: ["Network Monitoring", "Real Ubuntu Nmap discovery relayed securely via Laptop Bridge Agent"],
+        esp32: ["ESP32 Hardware Status", "Physical ESP32-WROOM-32 TCP port 5000 status & LED controls"],
+        database: ["Database Status", "Live MySQL health, row counts, and enforcement audit trail"],
+        about: ["Application Information", "Live backend runtime metadata & Cloud + Laptop Bridge architecture"]
     };
 
-    // =========================================================================
-    // HELPERS
-    // =========================================================================
     const $ = (id) => document.getElementById(id);
 
     function esc(str) {
@@ -160,21 +55,7 @@
         toast.textContent = message;
         toast.classList.remove("hidden");
         clearTimeout(showToast._t);
-        showToast._t = setTimeout(() => toast.classList.add("hidden"), 4200);
-    }
-
-    function getGlobalState() {
-        const unauthCount = state.devices.filter((d) => d.authorizationStatus === "UNAUTHORIZED").length;
-        const openAlerts = state.alerts.filter((a) => String(a.status).toLowerCase() === "unresolved").length;
-        const safe = unauthCount === 0 && openAlerts === 0;
-        return {
-            safe,
-            unauthCount,
-            openAlerts,
-            summary: safe
-                ? "NETWORK SAFE"
-                : `SECURITY ALERT (${openAlerts} open alert(s), ${unauthCount} unauthorized)`
-        };
+        showToast._t = setTimeout(() => toast.classList.add("hidden"), 4500);
     }
 
     function formatEnforcementBadge(enfStatus) {
@@ -195,64 +76,446 @@
     }
 
     // =========================================================================
-    // LIVE BACKEND API CLIENT (Secure, Never Hardcodes Secrets)
+    // BACKEND URL DISCOVERY (backend-config.json -> ?api= -> localStorage)
     // =========================================================================
-    async function apiFetch(path, options = {}) {
-        const base = state.backendUrl.replace(/\/+$/, "");
+    async function resolveBackendUrl() {
+        try {
+            const resp = await fetch(`./backend-config.json?t=${Date.now()}`, { cache: "no-store" });
+            if (resp.ok) {
+                const cfg = await resp.json();
+                if (cfg && typeof cfg.apiBaseUrl === "string" && cfg.apiBaseUrl.trim()) {
+                    state.publishedBackendUrl = cfg.apiBaseUrl.trim().replace(/\/+$/, "");
+                }
+            }
+        } catch (_) {
+            // Optional config file
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const queryApi = params.get("api");
+        if (queryApi && /^https?:\/\//i.test(queryApi.trim())) {
+            const cleaned = queryApi.trim().replace(/\/+$/, "");
+            localStorage.setItem(STORAGE_KEY_URL, cleaned);
+            state.backendUrl = cleaned;
+            return state.backendUrl;
+        }
+
+        const lastPublished = localStorage.getItem(STORAGE_KEY_PUBLISHED) || "";
+        const customUrl = localStorage.getItem(STORAGE_KEY_URL) || "";
+
+        if (state.publishedBackendUrl && state.publishedBackendUrl !== lastPublished) {
+            localStorage.setItem(STORAGE_KEY_PUBLISHED, state.publishedBackendUrl);
+            localStorage.removeItem(STORAGE_KEY_URL);
+            state.backendUrl = state.publishedBackendUrl;
+            return state.backendUrl;
+        }
+
+        state.backendUrl = (customUrl || state.publishedBackendUrl || "").replace(/\/+$/, "");
+        return state.backendUrl;
+    }
+
+    // =========================================================================
+    // LIVE REST API CLIENT
+    // =========================================================================
+    async function apiFetch(path, options = {}, timeoutMs = 15000) {
+        if (!state.backendUrl) {
+            const err = new Error("No backend HTTPS URL configured yet.");
+            err.isNetworkError = true;
+            throw err;
+        }
         const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-        if (state.apiToken) {
-            headers["X-WIFINEXUS-API-TOKEN"] = state.apiToken;
+        if (state.sessionToken) {
+            headers["Authorization"] = `Bearer ${state.sessionToken}`;
         }
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
-            const resp = await fetch(base + path, { ...options, headers, signal: controller.signal });
+            const resp = await fetch(state.backendUrl + path, {
+                ...options,
+                headers,
+                signal: controller.signal
+            });
             const data = await resp.json().catch(() => ({}));
+            if (resp.status === 401 && path !== "/api/auth/login") {
+                clearSession();
+                const err = new Error(data.error || "Session expired. Please sign in again.");
+                err.status = 401;
+                throw err;
+            }
             if (!resp.ok) {
-                throw new Error(data.error || `HTTP ${resp.status}`);
+                const err = new Error(data.error || `HTTP ${resp.status}`);
+                err.status = resp.status;
+                err.payload = data;
+                throw err;
             }
             return data;
+        } catch (err) {
+            if (err.name === "AbortError") {
+                const timeoutErr = new Error("Request timed out waiting for the WIFINEXUS backend.");
+                timeoutErr.isNetworkError = true;
+                throw timeoutErr;
+            }
+            if (!err.status) {
+                err.isNetworkError = true;
+            }
+            throw err;
         } finally {
             clearTimeout(timer);
         }
     }
 
-    async function syncFromLiveBackend() {
+    function clearSession() {
+        state.authenticated = false;
+        state.sessionToken = "";
+        state.username = "";
+        sessionStorage.removeItem(SESSION_KEY_TOKEN);
+        sessionStorage.removeItem(SESSION_KEY_USER);
+    }
+
+    function clearOperationalData() {
+        state.overview = null;
+        state.devices = [];
+        state.alerts = [];
+        state.network = null;
+        state.esp32 = null;
+        state.database = null;
+        state.auditLogs = [];
+        state.info = null;
+    }
+
+    // =========================================================================
+    // HEALTH CHECK & LIVE DATA SYNC
+    // =========================================================================
+    async function probeBackendAndSync() {
         if (!state.backendUrl) {
-            state.liveMode = false;
+            state.health = null;
+            state.connectionState = "BACKEND_UNAVAILABLE";
+            clearOperationalData();
             renderAll();
             return false;
         }
         try {
-            const health = await apiFetch("/api/health");
-            const [devRes, alertRes, netRes, espRes, dbRes] = await Promise.all([
+            const health = await apiFetch("/api/health", { method: "GET" }, 20000);
+            state.health = health;
+            state.connectionState = "CONNECTED";
+
+            if (state.sessionToken) {
+                try {
+                    const me = await apiFetch("/api/auth/me", { method: "GET" }, 10000);
+                    state.authenticated = Boolean(me.authenticated);
+                    state.username = me.username || state.username;
+                    sessionStorage.setItem(SESSION_KEY_USER, state.username);
+                } catch (_) {
+                    clearSession();
+                }
+            }
+
+            if (state.authenticated) {
+                await syncAllLiveData();
+            } else {
+                clearOperationalData();
+                renderAll();
+            }
+            return true;
+        } catch (_) {
+            state.health = null;
+            state.connectionState = "BACKEND_UNAVAILABLE";
+            clearOperationalData();
+            renderAll();
+            return false;
+        }
+    }
+
+    async function syncAllLiveData() {
+        if (!state.authenticated) {
+            renderAll();
+            return;
+        }
+        try {
+            const [overview, devRes, alertRes, netRes, espRes, dbRes, auditRes, infoRes] = await Promise.all([
+                apiFetch("/api/overview"),
                 apiFetch("/api/devices"),
                 apiFetch("/api/alerts"),
                 apiFetch("/api/network"),
                 apiFetch("/api/esp32"),
-                apiFetch("/api/database")
+                apiFetch("/api/database"),
+                apiFetch("/api/audit"),
+                apiFetch("/api/info")
             ]);
 
-            state.liveMode = true;
-            state.apMode = health.apMode || "MONITORING_ONLY";
-            state.apSummary = health.apSummary || health.apAdapter || "";
-            state.apSupportsEnforcement = Boolean(health.apSupportsEnforcement);
+            state.connectionState = "CONNECTED";
+            state.overview = overview;
             state.devices = devRes.devices || [];
             state.alerts = alertRes.alerts || [];
             state.network = netRes;
             state.esp32 = espRes;
             state.database = dbRes;
+            state.auditLogs = auditRes.logs || [];
+            state.info = infoRes;
             renderAll();
-            return true;
         } catch (err) {
-            state.liveMode = false;
+            if (err.isNetworkError) {
+                state.connectionState = "BACKEND_UNAVAILABLE";
+                clearOperationalData();
+            } else if (err.status === 401) {
+                state.connectionState = "CONNECTED";
+                clearSession();
+                clearOperationalData();
+            }
             renderAll();
             throw err;
         }
     }
 
     // =========================================================================
-    // NAVIGATION & RESPONSIVE SIDEBAR
+    // AUTHENTICATION & FIRST-RUN CLOUD ADMIN SETUP
+    // =========================================================================
+    async function handleSetupSubmit(e) {
+        e.preventDefault();
+        const username = $("setupUsername").value.trim();
+        const password = $("setupPassword").value;
+        const fb = $("setupFeedback");
+        const btn = $("setupSubmitBtn");
+
+        btn.disabled = true;
+        fb.textContent = "Creating initial administrator in MySQL...";
+        try {
+            await apiFetch("/api/auth/setup", {
+                method: "POST",
+                body: JSON.stringify({ username, password })
+            });
+            $("setupPassword").value = "";
+            $("loginUsername").value = username;
+            showToast(`Administrator '${username}' created. Sign in now.`);
+            await probeBackendAndSync();
+        } catch (err) {
+            fb.textContent = err.message || "Could not create initial administrator.";
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleLoginSubmit(e) {
+        e.preventDefault();
+        const username = $("loginUsername").value.trim();
+        const password = $("loginPassword").value;
+        const fb = $("loginFeedback");
+        const btn = $("loginSubmitBtn");
+
+        if (!username || !password) {
+            fb.textContent = "Enter both administrator username and password.";
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = "Verifying with Java Backend...";
+        fb.textContent = "";
+
+        try {
+            const res = await apiFetch("/api/auth/login", {
+                method: "POST",
+                body: JSON.stringify({ username, password })
+            });
+            state.sessionToken = res.token;
+            state.username = res.username;
+            state.authenticated = true;
+            state.connectionState = "CONNECTED";
+            sessionStorage.setItem(SESSION_KEY_TOKEN, res.token);
+            sessionStorage.setItem(SESSION_KEY_USER, res.username);
+            $("loginPassword").value = "";
+
+            await syncAllLiveData();
+            showToast(`Signed in as ${res.username}.`);
+        } catch (err) {
+            if (err.isNetworkError) {
+                state.connectionState = "BACKEND_UNAVAILABLE";
+                fb.textContent = `BACKEND UNAVAILABLE at ${state.backendUrl}: ${err.message}`;
+            } else {
+                fb.textContent = err.message || "Authentication failed.";
+            }
+            renderChrome();
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Sign In to Live System";
+        }
+    }
+
+    async function handleLogout() {
+        try {
+            await apiFetch("/api/auth/logout", { method: "POST", body: "{}" });
+        } catch (_) {
+            // Always clear client session
+        }
+        clearSession();
+        clearOperationalData();
+        state.connectionState = state.health ? "CONNECTED" : "DISCONNECTED";
+        renderAll();
+        showToast("Signed out of WIFINEXUS.");
+    }
+
+    // =========================================================================
+    // LIVE OPERATIONAL ACTIONS (Zero Fake Successes)
+    // =========================================================================
+    async function handleDeviceAction(action, deviceId) {
+        const device = state.devices.find((d) => d.deviceId === deviceId);
+        if (!device) return;
+
+        if (action === "edit") {
+            openDeviceModal(device);
+            return;
+        }
+        if (action === "delete") {
+            if (!window.confirm(`Delete device '${device.deviceName}' (${device.deviceId}, ${device.ipAddress}) from MySQL?`)) {
+                return;
+            }
+            try {
+                const res = await apiFetch("/api/devices/delete", {
+                    method: "POST",
+                    body: JSON.stringify({ deviceId })
+                });
+                showToast(res.deleted ? `Deleted device ${deviceId} from MySQL.` : `Device ${deviceId} was not deleted.`);
+                await syncAllLiveData();
+            } catch (err) {
+                showToast(`Delete failed: ${err.message}`);
+            }
+            return;
+        }
+
+        const endpointMap = {
+            authorize: "/api/devices/authorize",
+            unauthorized: "/api/devices/unauthorized",
+            verify: "/api/devices/verify"
+        };
+        const endpoint = endpointMap[action];
+        if (!endpoint) return;
+
+        try {
+            const res = await apiFetch(endpoint, {
+                method: "POST",
+                body: JSON.stringify({ deviceId })
+            });
+            showToast(`${device.deviceName}: ${res.displayStatus || res.state}`);
+            await syncAllLiveData();
+        } catch (err) {
+            showToast(`Action failed: ${err.message}`);
+        }
+    }
+
+    function openDeviceModal(existing = null) {
+        state.editingDeviceId = existing ? existing.deviceId : null;
+        $("deviceModalTitle").textContent = existing ? `Edit Device (${existing.deviceId})` : "Register Wi-Fi Device";
+        $("devIdInput").value = existing ? existing.deviceId : "";
+        $("devIdInput").disabled = Boolean(existing);
+        $("devNameInput").value = existing ? existing.deviceName : "";
+        $("devIpInput").value = existing ? existing.ipAddress : "";
+        $("devMacInput").value = existing ? (existing.macAddress || "") : "";
+        $("devTypeInput").value = existing ? (existing.deviceType || "Other") : "Laptop";
+        $("devStatusInput").value = existing ? existing.authorizationStatus : "AUTHORIZED";
+        $("deviceModalFeedback").textContent = "";
+        $("saveDeviceBtn").textContent = existing ? "Update in MySQL" : "Register in MySQL";
+        $("deviceModal").classList.remove("hidden");
+    }
+
+    async function handleSaveDevice() {
+        const deviceId = $("devIdInput").value.trim();
+        const deviceName = $("devNameInput").value.trim();
+        const ipAddress = $("devIpInput").value.trim();
+        const macAddress = $("devMacInput").value.trim();
+        const deviceType = $("devTypeInput").value;
+        const authorizationStatus = $("devStatusInput").value;
+        const fb = $("deviceModalFeedback");
+        const btn = $("saveDeviceBtn");
+
+        if (!deviceId || !deviceName || !ipAddress) {
+            fb.textContent = "Device ID, Device Name, and IPv4 Address are required.";
+            return;
+        }
+
+        btn.disabled = true;
+        fb.textContent = "Saving to persistent MySQL...";
+        try {
+            const endpoint = state.editingDeviceId ? "/api/devices/update" : "/api/devices";
+            const res = await apiFetch(endpoint, {
+                method: "POST",
+                body: JSON.stringify({
+                    deviceId,
+                    deviceName,
+                    ipAddress,
+                    macAddress,
+                    deviceType,
+                    authorizationStatus
+                })
+            });
+            $("deviceModal").classList.add("hidden");
+            const enfMsg = res.enforcement ? ` (${res.enforcement.displayStatus || res.enforcement.state})` : "";
+            showToast(`${state.editingDeviceId ? "Updated" : "Registered"} ${deviceName}${enfMsg}`);
+            await syncAllLiveData();
+        } catch (err) {
+            fb.textContent = err.message || "Failed to save device.";
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleResolveAlert(alertId) {
+        try {
+            await apiFetch("/api/alerts/resolve", {
+                method: "POST",
+                body: JSON.stringify({ alertId: Number(alertId) })
+            });
+            showToast(`Alert #${alertId} resolved in MySQL.`);
+            await syncAllLiveData();
+        } catch (err) {
+            showToast(`Could not resolve alert: ${err.message}`);
+        }
+    }
+
+    async function handleResolveAllAlerts() {
+        try {
+            const res = await apiFetch("/api/alerts/resolve-all", { method: "POST", body: "{}" });
+            showToast(`Resolved ${res.resolvedCount || 0} open alert(s) in MySQL.`);
+            await syncAllLiveData();
+        } catch (err) {
+            showToast(`Resolve all failed: ${err.message}`);
+        }
+    }
+
+    async function handleNetworkScan() {
+        const btn = $("runNetworkScanBtn");
+        btn.disabled = true;
+        btn.textContent = "Running Live Nmap Scan...";
+        try {
+            const netRes = await apiFetch("/api/network/scan", { method: "POST", body: "{}" }, 60000);
+            state.network = netRes;
+            await syncAllLiveData();
+            showToast("Live Ubuntu Nmap scan completed.");
+        } catch (err) {
+            showToast(`Live Nmap scan failed: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Run Live Network Scan";
+        }
+    }
+
+    async function handleEsp32Command(command) {
+        const fb = $("espCmdFeedback");
+        fb.textContent = `Sending ${command} to physical ESP32...`;
+        try {
+            const res = await apiFetch("/api/esp32/command", {
+                method: "POST",
+                body: JSON.stringify({ command })
+            }, 15000);
+            fb.textContent = `Confirmed: Sent ${res.command} to ESP32 (${res.esp32Ip || "hardware"}).`;
+            showToast(`ESP32 command confirmed: ${res.command}`);
+            await syncAllLiveData();
+        } catch (err) {
+            fb.textContent = `Command rejected: ${err.message}`;
+            showToast(`ESP32 command failed: ${err.message}`);
+        }
+    }
+
+    // =========================================================================
+    // NAVIGATION
     // =========================================================================
     function switchPage(pageId) {
         state.currentPage = pageId;
@@ -267,7 +530,6 @@
         const meta = PAGE_META[pageId] || ["WIFINEXUS", ""];
         $("pageTitle").textContent = meta[0];
         $("pageSubtitle").textContent = meta[1];
-
         closeMobileSidebar();
     }
 
@@ -282,151 +544,18 @@
     }
 
     // =========================================================================
-    // ACTIONS (Live Backend or Honest Demo Mode)
-    // =========================================================================
-    async function handleDeviceAuthorizationChange(deviceId, makeUnauthorized) {
-        const device = state.devices.find((d) => d.deviceId === deviceId);
-        if (!device) return;
-
-        // Safety self-protection in demo mode too
-        if (makeUnauthorized && (device.deviceType === "ESP32" || device.ipAddress === state.network.localIp)) {
-            showToast("Safety guard: Refused to mark infrastructure device (ESP32 / Admin Laptop) as UNAUTHORIZED.");
-            return;
-        }
-
-        if (state.liveMode) {
-            try {
-                const endpoint = makeUnauthorized ? "/api/devices/unauthorized" : "/api/devices/authorize";
-                const res = await apiFetch(endpoint, {
-                    method: "POST",
-                    body: JSON.stringify({ deviceId })
-                });
-                showToast(`${device.deviceName}: ${res.displayStatus || res.state}`);
-                await syncFromLiveBackend();
-            } catch (err) {
-                showToast(`Backend error: ${err.message}`);
-            }
-            return;
-        }
-
-        // Honest Demo Mode simulation
-        device.authorizationStatus = makeUnauthorized ? "UNAUTHORIZED" : "AUTHORIZED";
-        device.enforcementStatus = "MONITORING_ONLY";
-        device.enforcementResponse = "DEMO MODE – No real network disconnection occurred";
-        device.enforcementError = makeUnauthorized
-            ? "Demo preview only. Real enforcement requires local Java backend + compatible OpenWrt/RADIUS AP."
-            : "";
-
-        if (makeUnauthorized) {
-            const nextId = state.alerts.reduce((m, a) => Math.max(m, Number(a.alertId) || 0), 500) + 1;
-            state.alerts.unshift({
-                alertId: nextId,
-                deviceIp: device.ipAddress,
-                alertType: "UNAUTHORIZED DEVICE",
-                description: `[DEMO] Device '${device.deviceName}' marked UNAUTHORIZED [MONITORING_ONLY]`,
-                alertTime: new Date().toLocaleTimeString(),
-                status: "Unresolved",
-                resolvedBy: "-"
-            });
-            state.esp32.events.push(`[DEMO] TX -> ALERT (Red LED GPIO19 ON for ${device.ipAddress})`);
-        } else {
-            state.alerts.forEach((a) => {
-                if (a.deviceIp === device.ipAddress && a.status === "Unresolved") {
-                    a.status = "Resolved";
-                    a.resolvedBy = "demo-admin";
-                }
-            });
-            const gs = getGlobalState();
-            state.esp32.events.push(gs.safe
-                ? `[DEMO] TX -> SAFE (Green LED GPIO18 ON — 0 open alerts, 0 unauthorized devices)`
-                : `[DEMO] Kept ALERT active (${gs.summary})`);
-        }
-        renderAll();
-        showToast(makeUnauthorized
-            ? `[DEMO] ${device.deviceName} marked UNAUTHORIZED (MONITORING ONLY – no real network block).`
-            : `[DEMO] ${device.deviceName} marked AUTHORIZED.`);
-    }
-
-    async function handleResolveAlert(alertId) {
-        if (state.liveMode) {
-            try {
-                await apiFetch("/api/alerts/resolve", {
-                    method: "POST",
-                    body: JSON.stringify({ alertId })
-                });
-                showToast(`Alert #${alertId} resolved.`);
-                await syncFromLiveBackend();
-            } catch (err) {
-                showToast(`Could not resolve alert: ${err.message}`);
-            }
-            return;
-        }
-        const found = state.alerts.find((a) => Number(a.alertId) === Number(alertId));
-        if (found) {
-            found.status = "Resolved";
-            found.resolvedBy = "demo-admin";
-            renderAll();
-            const gs = getGlobalState();
-            showToast(gs.safe
-                ? `[DEMO] Alert #${alertId} resolved. Global state is now SAFE.`
-                : `[DEMO] Alert #${alertId} resolved. ESP32 stays ALERT while unauthorized devices remain.`);
-        }
-    }
-
-    async function handleResolveAllAlerts() {
-        const open = state.alerts.filter((a) => a.status === "Unresolved");
-        if (open.length === 0) {
-            showToast("No unresolved security alerts.");
-            return;
-        }
-        if (state.liveMode) {
-            for (const a of open) {
-                await apiFetch("/api/alerts/resolve", {
-                    method: "POST",
-                    body: JSON.stringify({ alertId: a.alertId })
-                });
-            }
-            await syncFromLiveBackend();
-            showToast(`Resolved ${open.length} open alert(s).`);
-            return;
-        }
-        open.forEach((a) => {
-            a.status = "Resolved";
-            a.resolvedBy = "demo-admin";
-        });
-        renderAll();
-        showToast(`[DEMO] Resolved ${open.length} open alert(s).`);
-    }
-
-    async function handleNetworkScan() {
-        const btn = $("runNetworkScanBtn");
-        btn.disabled = true;
-        btn.textContent = "Scanning...";
-        try {
-            if (state.liveMode) {
-                const netRes = await apiFetch("/api/network/scan", { method: "POST", body: "{}" });
-                state.network = netRes;
-                await syncFromLiveBackend();
-                showToast("Live Ubuntu Nmap scan completed.");
-            } else {
-                await new Promise((r) => setTimeout(r, 600));
-                state.network.lastMessage = `DEMO SCAN (${new Date().toLocaleTimeString()}): Simulated 4 reachable hosts on 10.44.22.0/24. Real Nmap scans require local Java backend.`;
-                renderNetwork();
-                showToast("Demo network scan refreshed (sample data).");
-            }
-        } catch (err) {
-            showToast(`Scan failed: ${err.message}`);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = "Run Network Scan";
-        }
-    }
-
-    // =========================================================================
-    // RENDERING
+    // RENDERING (Strictly Real Backend Data)
     // =========================================================================
     function renderAll() {
         renderChrome();
+        if (!state.authenticated || state.connectionState !== "CONNECTED") {
+            $("authGate").classList.remove("hidden");
+            $("dashboardMain").classList.add("hidden");
+            renderAuthGate();
+            return;
+        }
+        $("authGate").classList.add("hidden");
+        $("dashboardMain").classList.remove("hidden");
         renderOverview();
         renderDevices();
         renderAccessLists();
@@ -434,56 +563,141 @@
         renderNetwork();
         renderEsp32();
         renderDatabase();
+        renderAbout();
     }
 
     function renderChrome() {
-        const gs = getGlobalState();
+        const connected = state.connectionState === "CONNECTED";
+        const unavailable = state.connectionState === "BACKEND_UNAVAILABLE";
 
-        $("modePill").textContent = state.liveMode ? "LIVE BACKEND" : "DEMO MODE";
-        $("modePill").className = "status-pill " + (state.liveMode ? "pill-live" : "pill-demo");
+        const connLabel = connected
+            ? (state.authenticated ? "CONNECTED" : "CONNECTED · SIGN IN")
+            : (unavailable ? "BACKEND UNAVAILABLE" : "DISCONNECTED");
 
-        $("sidebarModeText").textContent = state.liveMode ? "LIVE BACKEND" : "DEMO MODE";
-        $("sidebarModeText").className = "mini-value " + (state.liveMode ? "text-green" : "text-amber");
+        $("modePill").textContent = connLabel;
+        $("modePill").className = "status-pill " + (connected ? "pill-live" : "pill-alert");
+
+        $("sidebarModeText").textContent = connLabel;
+        $("sidebarModeText").className = "mini-value " + (connected ? "text-green" : "text-red");
+        $("sidebarUserText").textContent = state.authenticated ? `Admin: ${state.username}` : "Not signed in";
+        $("logoutBtn").classList.toggle("hidden", !state.authenticated);
 
         const banner = $("modeBanner");
-        banner.className = "mode-banner " + (state.liveMode ? "mode-banner-live" : "mode-banner-demo");
-        banner.querySelector(".mode-banner-text").innerHTML = state.liveMode
-            ? `<strong>LIVE BACKEND CONNECTED (${esc(state.backendUrl)}):</strong> Displaying real MySQL, Nmap, Access Point, and ESP32 telemetry from your local WIFINEXUS Java server.`
-            : `<strong>DEMO MODE (Static GitHub Pages Preview):</strong> GitHub Pages hosts static HTML/CSS/JavaScript and cannot directly run Java, MySQL, Nmap, Java RMI, or ESP32 TCP servers. Displayed records are clearly labelled <strong>demonstration data</strong>. Run <code>WIFINEXUS.jar</code> locally and click <strong>Connect Backend</strong> for live control.`;
+        if (connected && state.authenticated) {
+            const bridgeNote = state.overview && state.overview.cloudMode
+                ? (state.overview.bridgeConnected
+                        ? ` · Laptop Bridge CONNECTED (${esc(state.overview.bridgeHost)})`
+                        : " · Laptop Bridge OFFLINE (ESP32/Nmap require laptop bridge)")
+                : "";
+            banner.className = "mode-banner mode-banner-live";
+            banner.querySelector(".mode-banner-text").innerHTML =
+                `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Live Java REST API + Persistent MySQL${bridgeNote}.`;
+        } else if (connected && !state.authenticated) {
+            banner.className = "mode-banner mode-banner-warn";
+            banner.querySelector(".mode-banner-text").innerHTML =
+                `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Sign in with your MySQL administrator account to operate the live WIFINEXUS system.`;
+        } else {
+            banner.className = "mode-banner mode-banner-error";
+            banner.querySelector(".mode-banner-text").innerHTML =
+                `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> Cannot reach the deployed WIFINEXUS Java REST API. No simulated data is shown.`;
+        }
 
-        $("globalSecurityPill").textContent = gs.safe ? "● NETWORK SAFE" : "● " + gs.summary;
-        $("globalSecurityPill").className = "status-pill " + (gs.safe ? "pill-safe" : "pill-alert");
+        if (connected && state.authenticated && state.overview) {
+            const safe = Boolean(state.overview.globalSafe);
+            $("globalSecurityPill").textContent = safe ? "● NETWORK SAFE" : "● " + state.overview.globalSummary;
+            $("globalSecurityPill").className = "status-pill " + (safe ? "pill-safe" : "pill-alert");
+            const openAlerts = Number(state.overview.unresolvedAlerts || 0);
+            $("navAlertBadge").textContent = String(openAlerts);
+            $("navAlertBadge").className = "badge " + (openAlerts > 0 ? "badge-danger" : "badge-green");
+        } else {
+            $("globalSecurityPill").textContent = unavailable ? "● BACKEND UNAVAILABLE" : "● DISCONNECTED";
+            $("globalSecurityPill").className = "status-pill pill-alert";
+            $("navAlertBadge").textContent = "-";
+            $("navAlertBadge").className = "badge badge-muted";
+        }
+    }
 
-        const navBadge = $("navAlertBadge");
-        navBadge.textContent = String(gs.openAlerts);
-        navBadge.className = "badge " + (gs.openAlerts > 0 ? "badge-danger" : "badge-green");
+    function renderAuthGate() {
+        const h = state.health;
+        const connected = state.connectionState === "CONNECTED" && h;
+
+        $("authBackendBadge").textContent = connected ? "BACKEND: CONNECTED" : "BACKEND: UNAVAILABLE";
+        $("authBackendBadge").className = "badge " + (connected ? "badge-green" : "badge-danger");
+
+        $("authDbBadge").textContent = connected
+            ? (h.databaseConnected ? `MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "MYSQL: DISCONNECTED")
+            : "MYSQL: UNKNOWN";
+        $("authDbBadge").className = "badge " + (connected ? (h.databaseConnected ? "badge-green" : "badge-danger") : "badge-muted");
+
+        if (connected && h.cloudMode) {
+            $("authBridgeBadge").textContent = h.bridgeConnected ? `BRIDGE: CONNECTED` : "BRIDGE: OFFLINE";
+            $("authBridgeBadge").className = "badge " + (h.bridgeConnected ? "badge-green" : "badge-amber");
+        } else {
+            $("authBridgeBadge").textContent = connected ? "BRIDGE: DIRECT LOCAL" : "BRIDGE: UNKNOWN";
+            $("authBridgeBadge").className = "badge " + (connected ? "badge-cyan" : "badge-muted");
+        }
+
+        $("authEspBadge").textContent = connected
+            ? (h.esp32Connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED")
+            : "ESP32: UNKNOWN";
+        $("authEspBadge").className = "badge " + (connected ? (h.esp32Connected ? "badge-green" : "badge-amber") : "badge-muted");
+
+        $("authUnavailableHelp").classList.toggle("hidden", Boolean(connected));
+        $("authFailedUrl").textContent = state.backendUrl || "(not configured)";
+
+        const needsSetup = Boolean(connected && h.databaseConnected && h.hasAnyAdmin === false);
+        $("setupForm").classList.toggle("hidden", !needsSetup);
+        $("loginForm").classList.toggle("hidden", needsSetup);
+        $("authPanelTitle").textContent = needsSetup ? "Initial Cloud Admin Setup" : "WIFINEXUS Administrator Sign-In";
+        $("loginSubmitBtn").disabled = !connected;
     }
 
     function renderOverview() {
-        const gs = getGlobalState();
-        const authCount = state.devices.filter((d) => d.authorizationStatus === "AUTHORIZED").length;
+        const o = state.overview;
+        if (!o) return;
 
-        $("kpiAuthorized").textContent = String(authCount);
-        $("kpiUnauthorized").textContent = String(gs.unauthCount);
-        $("kpiAlerts").textContent = String(gs.openAlerts);
-        $("kpiEspState").textContent = gs.safe ? "SAFE" : "ALERT";
-        $("kpiEspState").style.color = gs.safe ? "var(--green)" : "var(--red)";
-        $("kpiEspSub").textContent = gs.safe
-            ? "Green LED (GPIO 18) ON · Red LED OFF"
-            : "Red LED (GPIO 19) ON · Green LED OFF";
+        $("kpiAuthorized").textContent = String(o.authorizedDevices ?? 0);
+        $("kpiUnauthorized").textContent = String(o.unauthorizedDevices ?? 0);
+        $("kpiAlerts").textContent = String(o.unresolvedAlerts ?? 0);
 
-        $("overviewApBadge").textContent = state.apSupportsEnforcement ? state.apMode : "MONITORING ONLY";
-        $("overviewApBadge").className = "badge " + (state.apSupportsEnforcement ? "badge-green" : "badge-amber");
-        $("overviewApSummary").textContent = state.apSummary;
+        const espConnected = Boolean(o.esp32Connected);
+        const safe = Boolean(o.globalSafe);
+        if (!espConnected) {
+            $("kpiEspState").textContent = "DISCONNECTED";
+            $("kpiEspState").style.color = "var(--amber)";
+            $("kpiEspSub").textContent = o.cloudMode && !o.bridgeConnected
+                ? `Laptop Bridge offline · Policy: ${safe ? "SAFE" : "ALERT"}`
+                : `ESP32 offline · Policy: ${safe ? "SAFE" : "ALERT"}`;
+        } else {
+            $("kpiEspState").textContent = safe ? "SAFE" : "ALERT";
+            $("kpiEspState").style.color = safe ? "var(--green)" : "var(--red)";
+            $("kpiEspSub").textContent = safe
+                ? `Connected (${o.esp32Ip}) · Green LED ON`
+                : `Connected (${o.esp32Ip}) · Red LED ON`;
+        }
 
-        $("overviewLedLabel").textContent = gs.safe ? "GREEN LED ON" : "RED LED ON (ALERT)";
-        $("overviewLedLabel").className = "badge " + (gs.safe ? "badge-green" : "badge-danger");
-        $("overviewGreenLed").classList.toggle("on", gs.safe);
-        $("overviewRedLed").classList.toggle("on", !gs.safe);
+        $("overviewApBadge").textContent = o.apSupportsEnforcement ? o.apMode : "MONITORING ONLY";
+        $("overviewApBadge").className = "badge " + (o.apSupportsEnforcement ? "badge-green" : "badge-amber");
+        $("overviewApSummary").textContent = o.apSummary || o.apAdapter || "";
 
-        const body = $("overviewActivityBody");
+        if (!espConnected) {
+            $("overviewLedLabel").textContent = o.cloudMode && !o.bridgeConnected ? "BRIDGE OFFLINE" : "ESP32 DISCONNECTED";
+            $("overviewLedLabel").className = "badge badge-amber";
+            $("overviewGreenLed").classList.remove("on");
+            $("overviewRedLed").classList.remove("on");
+            $("overviewEspConnNote").textContent = o.cloudMode && !o.bridgeConnected
+                ? "Start ./start-laptop-bridge.sh on your Ubuntu laptop to connect your physical ESP32 and hotspot LAN to this cloud backend."
+                : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED state cannot be confirmed until ESP32 reconnects.`;
+        } else {
+            $("overviewLedLabel").textContent = safe ? "GREEN LED ON (CONNECTED)" : "RED LED ON (ALERT)";
+            $("overviewLedLabel").className = "badge " + (safe ? "badge-green" : "badge-danger");
+            $("overviewGreenLed").classList.toggle("on", safe);
+            $("overviewRedLed").classList.toggle("on", !safe);
+            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last heartbeat: ${o.lastHeartbeat || "Never"} | Last command: ${o.lastCommand || "None"}`;
+        }
+
         const recent = state.alerts.slice(0, 6);
-        body.innerHTML = recent.map((a) => `
+        $("overviewActivityBody").innerHTML = recent.map((a) => `
             <tr>
                 <td>#${esc(a.alertId)}</td>
                 <td><code>${esc(a.deviceIp)}</code></td>
@@ -492,7 +706,7 @@
                 <td><span class="badge ${a.status === "Resolved" ? "badge-green" : "badge-danger"}">${esc(a.status)}</span></td>
                 <td>${esc(a.alertTime)}</td>
             </tr>
-        `).join("") || '<tr><td colspan="6" class="muted-text">No security events recorded.</td></tr>';
+        `).join("") || '<tr><td colspan="6" class="muted-text">No security alerts recorded in MySQL.</td></tr>';
     }
 
     function renderDevices() {
@@ -528,11 +742,14 @@
                         <div class="btn-row">
                             <button class="btn btn-success btn-sm" data-action="authorize" data-id="${esc(d.deviceId)}">Authorize</button>
                             <button class="btn btn-danger btn-sm" data-action="unauthorized" data-id="${esc(d.deviceId)}">Mark Unauthorized</button>
+                            <button class="btn btn-secondary btn-sm" data-action="verify" data-id="${esc(d.deviceId)}">Verify AP</button>
+                            <button class="btn btn-secondary btn-sm" data-action="edit" data-id="${esc(d.deviceId)}">Edit</button>
+                            <button class="btn btn-outline btn-sm" data-action="delete" data-id="${esc(d.deviceId)}">Delete</button>
                         </div>
                     </td>
                 </tr>
             `;
-        }).join("") || '<tr><td colspan="9" class="muted-text">No matching devices found.</td></tr>';
+        }).join("") || '<tr><td colspan="9" class="muted-text">No registered devices in MySQL yet. Click + Register Device.</td></tr>';
     }
 
     function renderAccessLists() {
@@ -546,22 +763,22 @@
             <div class="device-mini-card auth">
                 <div>
                     <strong>${esc(d.deviceName)}</strong> <span class="badge badge-green">AUTHORIZED</span>
-                    <div class="muted-text">IP: <code>${esc(d.ipAddress)}</code> &middot; MAC: <code>${esc(d.macAddress)}</code> &middot; ${esc(d.deviceType)}</div>
+                    <div class="muted-text">ID: <code>${esc(d.deviceId)}</code> &middot; IP: <code>${esc(d.ipAddress)}</code> &middot; MAC: <code>${esc(d.macAddress || "-")}</code></div>
                 </div>
                 <button class="btn btn-danger btn-sm" data-action="unauthorized" data-id="${esc(d.deviceId)}">Mark Unauthorized</button>
             </div>
-        `).join("") || '<p class="muted-text">No authorized devices.</p>';
+        `).join("") || '<p class="muted-text">No authorized devices in MySQL.</p>';
 
         $("unauthorizedListContainer").innerHTML = unauth.map((d) => `
             <div class="device-mini-card unauth">
                 <div>
                     <strong>${esc(d.deviceName)}</strong> <span class="badge badge-danger">UNAUTHORIZED</span>
-                    <div class="muted-text">IP: <code>${esc(d.ipAddress)}</code> &middot; MAC: <code>${esc(d.macAddress)}</code></div>
+                    <div class="muted-text">ID: <code>${esc(d.deviceId)}</code> &middot; IP: <code>${esc(d.ipAddress)}</code> &middot; MAC: <code>${esc(d.macAddress || "-")}</code></div>
                     <div style="margin-top:4px;">${formatEnforcementBadge(d.enforcementStatus)}</div>
                 </div>
                 <button class="btn btn-success btn-sm" data-action="authorize" data-id="${esc(d.deviceId)}">Authorize</button>
             </div>
-        `).join("") || '<p class="muted-text">No unauthorized devices detected.</p>';
+        `).join("") || '<p class="muted-text">No unauthorized devices in MySQL.</p>';
     }
 
     function renderAlerts() {
@@ -587,11 +804,22 @@
 
     function renderNetwork() {
         const n = state.network;
+        if (!n) return;
         $("netIface").textContent = n.interfaceName || "-";
         $("netLocalIp").textContent = n.localIp || "-";
         $("netGateway").textContent = n.gatewayIp || "-";
         $("netSubnet").textContent = n.scanSubnet || "-";
         $("netScanMessage").textContent = n.lastMessage || "";
+
+        if (n.cloudMode) {
+            $("netBridgeBadge").textContent = n.bridgeConnected ? `BRIDGE: CONNECTED (${n.bridgeHost})` : "BRIDGE: OFFLINE";
+            $("netBridgeBadge").className = "badge " + (n.bridgeConnected ? "badge-green" : "badge-amber");
+            $("runNetworkScanBtn").disabled = !n.bridgeConnected;
+        } else {
+            $("netBridgeBadge").textContent = "DIRECT LOCAL NMAP";
+            $("netBridgeBadge").className = "badge badge-cyan";
+            $("runNetworkScanBtn").disabled = false;
+        }
 
         $("networkTableBody").innerHTML = (n.detected || []).map((d) => {
             const st = String(d.authorizationStatus || "");
@@ -608,54 +836,71 @@
                     <td><span class="badge ${badgeClass}">${esc(st)}</span></td>
                 </tr>
             `;
-        }).join("") || '<tr><td colspan="6" class="muted-text">No detected hosts yet. Click Run Network Scan.</td></tr>';
+        }).join("") || '<tr><td colspan="6" class="muted-text">No scanned hosts yet.</td></tr>';
     }
 
     function renderEsp32() {
-        const gs = getGlobalState();
         const esp = state.esp32;
+        if (!esp) return;
         const connected = Boolean(esp.connected);
+        const safe = Boolean(esp.globalSafe);
 
-        $("espConnBadge").textContent = state.liveMode
-            ? (connected ? "CONNECTED (LIVE)" : "DISCONNECTED")
-            : "DEMO PREVIEW";
-        $("espConnBadge").className = "badge " + (state.liveMode ? (connected ? "badge-green" : "badge-amber") : "badge-amber");
+        if (esp.cloudMode) {
+            $("espBridgeBadge").textContent = esp.bridgeConnected ? `BRIDGE: CONNECTED (${esp.bridgeHost})` : "BRIDGE: OFFLINE";
+            $("espBridgeBadge").className = "badge " + (esp.bridgeConnected ? "badge-green" : "badge-amber");
+        } else {
+            $("espBridgeBadge").textContent = "DIRECT LOCAL TCP";
+            $("espBridgeBadge").className = "badge badge-cyan";
+        }
 
-        $("oledWifiLine").textContent = connected ? "WIFI: CONNECTED" : "WIFI: DISCONNECTED";
-        $("oledServerLine").textContent = esp.serverRunning ? "SERVER: ONLINE" : "SERVER: OFFLINE";
-        $("oledStatusLine").textContent = gs.safe ? "STATUS: SAFE" : "STATUS: ALERT";
-        $("oledStatusLine").className = "oled-line oled-status" + (gs.safe ? "" : " alert");
+        $("espConnBadge").textContent = connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED";
+        $("espConnBadge").className = "badge " + (connected ? "badge-green" : "badge-danger");
 
-        $("espGreenLed").classList.toggle("on", gs.safe);
-        $("espRedLed").classList.toggle("on", !gs.safe);
-        $("espGreenState").textContent = gs.safe ? "ON – Network Safe" : "OFF – Alert Active";
-        $("espRedState").textContent = gs.safe ? "OFF – No Active Alert" : "ON – Unauthorized Device / Open Alert";
+        $("oledWifiLine").textContent = connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED";
+        $("oledServerLine").textContent = esp.serverRunning ? `SERVER: PORT ${esp.port}` : "SERVER: OFFLINE";
+        $("oledStatusLine").textContent = connected
+            ? (safe ? "STATUS: SAFE" : "STATUS: ALERT")
+            : "STATUS: OFFLINE";
+        $("oledStatusLine").className = "oled-line oled-status" + (!safe || !connected ? " alert" : "");
+
+        $("espGreenLed").classList.toggle("on", connected && safe);
+        $("espRedLed").classList.toggle("on", connected && !safe);
+        $("espGreenState").textContent = connected
+            ? (safe ? "ON – Network Safe" : "OFF – Alert Active")
+            : "Disconnected (hardware state unverified)";
+        $("espRedState").textContent = connected
+            ? (safe ? "OFF – No Active Alert" : "ON – Unauthorized Device / Open Alert")
+            : "Disconnected (hardware state unverified)";
 
         $("espPortVal").textContent = String(esp.port || 5000);
         $("espIpVal").textContent = esp.esp32Ip || "Not Connected";
         $("espHbVal").textContent = esp.lastHeartbeat || "Never";
-        $("espCmdVal").textContent = gs.safe ? "SAFE" : "ALERT";
+        $("espCmdVal").textContent = esp.lastCommand || "None";
+
+        ["espCmdSafeBtn", "espCmdAlertBtn", "espCmdPingBtn"].forEach((id) => {
+            $(id).disabled = !connected;
+        });
 
         $("espEventsLog").textContent = (esp.events && esp.events.length)
             ? esp.events.join("\n")
-            : "No ESP32 TCP events yet.";
+            : "No ESP32 TCP events recorded.";
     }
 
     function renderDatabase() {
         const db = state.database;
-        $("dbStatusVal").textContent = state.liveMode
-            ? (db.connected ? "CONNECTED" : "DISCONNECTED")
-            : "DEMO SCHEMA";
-        $("dbCatalogVal").textContent = db.catalog || "wifinexus";
-        $("dbVersionVal").textContent = db.serverVersion || "MySQL 8.4";
-        $("dbLatencyVal").textContent = state.liveMode ? `${db.latencyMs} ms` : "Demo Only";
+        if (!db) return;
+        $("dbStatusVal").textContent = db.connected ? "CONNECTED" : "DISCONNECTED";
+        $("dbStatusVal").style.color = db.connected ? "var(--green)" : "var(--red)";
+        $("dbCatalogVal").textContent = db.catalog || "-";
+        $("dbVersionVal").textContent = db.serverVersion || "-";
+        $("dbLatencyVal").textContent = db.connected ? `${db.latencyMs} ms` : "Unavailable";
 
         const descriptions = {
             devices: ["Registered Wi-Fi devices (MAC, AUTHORIZED/UNAUTHORIZED & AP enforcement)", "Unique ID & IPv4 validation"],
             security_alerts: ["Unauthorized detections & alert resolution history", "Deduplicated open alerts"],
             enforcement_audit_logs: ["Bidirectional AP & Android enforcement audit trail", "Immutable timestamped log"],
             access_point_config: ["Configured Access Point mode & capabilities", "Zero credentials stored in DB"],
-            admins: ["Administrator accounts (compatibility view: admin_users)", "PBKDF2-SHA256 (210k iterations)"],
+            admins: ["Administrator accounts (compatibility view: admin_users)", "PBKDF2-SHA256"],
             server_security_logs: ["TCP port 5000 connection audit logs (view: connection_logs)", "PreparedStatement only"],
             employees: ["Corporate employee directory", "Parameterized CRUD"]
         };
@@ -669,6 +914,43 @@
                 <td><span class="badge badge-cyan">${esc(descriptions[name][1])}</span></td>
             </tr>
         `).join("");
+
+        $("auditLogsBody").innerHTML = (state.auditLogs || []).slice(0, 20).map((l) => `
+            <tr>
+                <td>#${esc(l.auditId)}</td>
+                <td><code>${esc(l.deviceId)}</code> (${esc(l.deviceIp)})</td>
+                <td><strong>${esc(l.requestedAction)}</strong></td>
+                <td>${esc(l.enforcementMode)}</td>
+                <td>${formatEnforcementBadge(l.enforcementStatus)}</td>
+                <td>${esc(l.actor)}</td>
+                <td>${esc(l.eventTime)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="7" class="muted-text">No enforcement audit entries recorded yet.</td></tr>';
+    }
+
+    function renderAbout() {
+        const info = state.info;
+        if (!info) return;
+        const items = [
+            ["Backend API URL", state.backendUrl],
+            ["Deployment Mode", info.cloudMode ? "Cloud Docker Container" : "Direct Local Java Backend"],
+            ["Laptop Bridge Agent", info.cloudMode ? (info.bridgeConnected ? `CONNECTED (${info.bridgeHost})` : "OFFLINE") : "Direct Local"],
+            ["Application Version", info.version],
+            ["Java Runtime", info.javaVersion],
+            ["Backend Host OS", info.osName],
+            ["Authenticated Admin", info.authenticatedUser],
+            ["Backend Uptime", `${info.uptimeSeconds} seconds`],
+            ["ESP32 TCP Server Port", String(info.tcpPort)],
+            ["Active Access Point", `${info.apName} (SSID: ${info.apSsid})`],
+            ["Access Control Adapter", info.apAdapter],
+            ["Real AP Blocking Supported", info.apSupportsEnforcement ? "YES (Verified Adapter)" : "NO (MONITORING ONLY)"]
+        ];
+        $("runtimeInfoGrid").innerHTML = items.map(([k, v]) => `
+            <div class="info-kv-item">
+                <div class="mini-label">${esc(k)}</div>
+                <div class="mini-value">${esc(v)}</div>
+            </div>
+        `).join("");
     }
 
     // =========================================================================
@@ -678,7 +960,6 @@
         document.querySelectorAll(".nav-item").forEach((btn) => {
             btn.addEventListener("click", () => switchPage(btn.dataset.page));
         });
-
         document.querySelectorAll("[data-jump]").forEach((btn) => {
             btn.addEventListener("click", () => switchPage(btn.dataset.jump));
         });
@@ -687,33 +968,72 @@
         $("closeSidebarBtn").addEventListener("click", closeMobileSidebar);
         $("mobileOverlay").addEventListener("click", closeMobileSidebar);
 
+        $("setupForm").addEventListener("submit", handleSetupSubmit);
+        $("loginForm").addEventListener("submit", handleLoginSubmit);
+        $("logoutBtn").addEventListener("click", handleLogout);
+
         $("deviceFilterSelect").addEventListener("change", renderDevices);
         $("deviceSearchInput").addEventListener("input", renderDevices);
         $("alertFilterSelect").addEventListener("change", renderAlerts);
         $("resolveAllAlertsBtn").addEventListener("click", handleResolveAllAlerts);
         $("runNetworkScanBtn").addEventListener("click", handleNetworkScan);
+        $("openAddDeviceBtn").addEventListener("click", () => openDeviceModal(null));
+        $("saveDeviceBtn").addEventListener("click", handleSaveDevice);
 
         $("refreshAllBtn").addEventListener("click", async () => {
-            if (state.liveMode) {
-                try {
-                    await syncFromLiveBackend();
-                    showToast("Live dashboard data refreshed.");
-                } catch (err) {
-                    showToast("Backend disconnected; switched to DEMO MODE.");
-                }
+            const ok = await probeBackendAndSync();
+            showToast(ok ? "Synced live data from Java backend." : "BACKEND UNAVAILABLE.");
+        });
+        $("bannerRetryBtn").addEventListener("click", async () => {
+            const ok = await probeBackendAndSync();
+            showToast(ok ? "Connected to live WIFINEXUS Java backend." : "BACKEND UNAVAILABLE.");
+        });
+
+        const openConnect = () => {
+            $("backendUrlInput").value = state.backendUrl || "";
+            $("connectModalFeedback").textContent = "";
+            $("connectModal").classList.remove("hidden");
+        };
+        $("openConnectModalBtn").addEventListener("click", openConnect);
+        $("bannerConnectBtn").addEventListener("click", openConnect);
+        $("loginConfigBtn").addEventListener("click", openConnect);
+
+        $("useDefaultBackendBtn").addEventListener("click", async () => {
+            localStorage.removeItem(STORAGE_KEY_URL);
+            await resolveBackendUrl();
+            $("backendUrlInput").value = state.backendUrl;
+            const ok = await probeBackendAndSync();
+            if (ok) {
+                $("connectModal").classList.add("hidden");
+                showToast(`Connected to published backend: ${state.backendUrl}`);
             } else {
-                renderAll();
-                showToast("Demo dashboard view refreshed.");
+                $("connectModalFeedback").textContent = `Published backend (${state.backendUrl || "not set"}) is currently unreachable.`;
             }
         });
 
-        // Delegated action clicks (Devices & Alerts tables)
+        $("testConnectBtn").addEventListener("click", async () => {
+            const url = $("backendUrlInput").value.trim().replace(/\/+$/, "");
+            const fb = $("connectModalFeedback");
+            if (!/^https?:\/\//i.test(url)) {
+                fb.textContent = "Enter a valid https:// or http:// backend URL.";
+                return;
+            }
+            fb.textContent = "Testing live /api/health endpoint...";
+            state.backendUrl = url;
+            localStorage.setItem(STORAGE_KEY_URL, url);
+            const ok = await probeBackendAndSync();
+            if (ok) {
+                $("connectModal").classList.add("hidden");
+                showToast(`Connected to ${url}`);
+            } else {
+                fb.textContent = `BACKEND UNAVAILABLE: Could not reach ${url}/api/health.`;
+            }
+        });
+
         document.body.addEventListener("click", (e) => {
             const actionBtn = e.target.closest("[data-action]");
             if (actionBtn) {
-                const action = actionBtn.dataset.action;
-                const id = actionBtn.dataset.id;
-                handleDeviceAuthorizationChange(id, action === "unauthorized");
+                handleDeviceAction(actionBtn.dataset.action, actionBtn.dataset.id);
                 return;
             }
             const resolveBtn = e.target.closest("[data-resolve-alert]");
@@ -721,131 +1041,31 @@
                 handleResolveAlert(resolveBtn.dataset.resolveAlert);
                 return;
             }
+            const espBtn = e.target.closest("[data-esp-cmd]");
+            if (espBtn) {
+                handleEsp32Command(espBtn.dataset.espCmd);
+                return;
+            }
             const closeBtn = e.target.closest("[data-close-modal]");
             if (closeBtn) {
                 $(closeBtn.dataset.closeModal).classList.add("hidden");
             }
         });
-
-        // Connect Local Backend Modal
-        const openConnect = () => {
-            $("backendUrlInput").value = state.backendUrl || "http://127.0.0.1:8085";
-            $("backendTokenInput").value = state.apiToken || "";
-            $("connectModalFeedback").textContent = "";
-            $("connectModal").classList.remove("hidden");
-        };
-        $("openConnectModalBtn").addEventListener("click", openConnect);
-        $("bannerConnectBtn").addEventListener("click", openConnect);
-
-        $("switchDemoBtn").addEventListener("click", () => {
-            state.liveMode = false;
-            state.backendUrl = "";
-            state.apiToken = "";
-            sessionStorage.removeItem("wifinexus_backend_url");
-            sessionStorage.removeItem("wifinexus_api_token");
-            $("connectModal").classList.add("hidden");
-            renderAll();
-            showToast("Switched to DEMO MODE.");
-        });
-
-        $("testConnectBtn").addEventListener("click", async () => {
-            const url = $("backendUrlInput").value.trim();
-            const token = $("backendTokenInput").value.trim();
-            const fb = $("connectModalFeedback");
-            if (!url) {
-                fb.textContent = "Enter the local Java backend URL (e.g. http://127.0.0.1:8085).";
-                return;
-            }
-            fb.textContent = "Connecting to local WIFINEXUS Java backend...";
-            state.backendUrl = url;
-            state.apiToken = token;
-            try {
-                await syncFromLiveBackend();
-                sessionStorage.setItem("wifinexus_backend_url", url);
-                if (token) sessionStorage.setItem("wifinexus_api_token", token);
-                $("connectModal").classList.add("hidden");
-                showToast("Connected to live WIFINEXUS Java backend!");
-            } catch (err) {
-                fb.textContent = `Could not reach backend at ${url} (${err.message}). Make sure WIFINEXUS.jar is running locally. Staying in DEMO MODE.`;
-                state.liveMode = false;
-                renderAll();
-            }
-        });
-
-        // Add Demo Device Modal
-        $("openAddDeviceBtn").addEventListener("click", () => {
-            if (state.liveMode) {
-                showToast("In LIVE mode, register new devices from the Java Swing Desktop Dashboard.");
-                return;
-            }
-            $("addDeviceFeedback").textContent = "";
-            $("addDeviceModal").classList.remove("hidden");
-        });
-
-        $("saveDemoDeviceBtn").addEventListener("click", () => {
-            const id = $("newDevId").value.trim();
-            const name = $("newDevName").value.trim();
-            const ip = $("newDevIp").value.trim();
-            const mac = $("newDevMac").value.trim() || "-";
-            const type = $("newDevType").value;
-            const auth = $("newDevStatus").value;
-            const fb = $("addDeviceFeedback");
-
-            if (!id || !name || !ip) {
-                fb.textContent = "Device ID, Name, and IPv4 address are required.";
-                return;
-            }
-            if (!/^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(ip)) {
-                fb.textContent = "Enter a valid IPv4 address (e.g. 10.44.22.180).";
-                return;
-            }
-            if (state.devices.some((d) => d.deviceId.toLowerCase() === id.toLowerCase() || d.ipAddress === ip)) {
-                fb.textContent = "A demo device with that ID or IP already exists.";
-                return;
-            }
-
-            state.devices.push({
-                deviceId: id,
-                deviceName: `${name} (Demo)`,
-                macAddress: mac,
-                ipAddress: ip,
-                deviceType: type,
-                authorizationStatus: auth,
-                enforcementStatus: "MONITORING_ONLY",
-                connectionStatus: "Online",
-                lastSeen: "Just now (Demo)",
-                enforcementResponse: "DEMO MODE – Simulated registration",
-                enforcementError: auth === "UNAUTHORIZED" ? "Demo mode only – no real network block" : ""
-            });
-
-            if (auth === "UNAUTHORIZED") {
-                const nextId = state.alerts.reduce((m, a) => Math.max(m, Number(a.alertId) || 0), 500) + 1;
-                state.alerts.unshift({
-                    alertId: nextId,
-                    deviceIp: ip,
-                    alertType: "UNAUTHORIZED DEVICE",
-                    description: `[DEMO] Device '${name}' registered as UNAUTHORIZED`,
-                    alertTime: new Date().toLocaleTimeString(),
-                    status: "Unresolved",
-                    resolvedBy: "-"
-                });
-            }
-
-            $("addDeviceModal").classList.add("hidden");
-            $("newDevId").value = "";
-            $("newDevName").value = "";
-            $("newDevIp").value = "";
-            $("newDevMac").value = "";
-            renderAll();
-            showToast(`[DEMO] Registered '${name}' as ${auth}.`);
-        });
     }
 
-    // Boot
-    bindEvents();
-    if (state.backendUrl) {
-        syncFromLiveBackend().catch(() => renderAll());
-    } else {
-        renderAll();
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    async function init() {
+        bindEvents();
+        await resolveBackendUrl();
+        await probeBackendAndSync();
+        setInterval(() => {
+            if (state.authenticated && state.connectionState === "CONNECTED") {
+                syncAllLiveData().catch(() => {});
+            }
+        }, 12000);
     }
+
+    document.addEventListener("DOMContentLoaded", init);
 })();

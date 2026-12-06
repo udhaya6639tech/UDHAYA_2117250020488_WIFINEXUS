@@ -3,8 +3,10 @@ package com.wifinexus;
 import com.wifinexus.access.AccessControlService;
 import com.wifinexus.config.AppConfig;
 import com.wifinexus.config.AppLogger;
+import com.wifinexus.database.AdminManager;
 import com.wifinexus.database.DatabaseConnection;
 import com.wifinexus.network.NetworkDeviceScanner;
+import com.wifinexus.network.WifinexusBridgeAgent;
 import com.wifinexus.network.WifinexusTcpServer;
 import com.wifinexus.network.WifinexusWebApiServer;
 import com.wifinexus.ui.AdminLogin;
@@ -20,19 +22,72 @@ import java.net.URL;
 public class Main {
 
     public static void main(String[] args) {
+        boolean headlessMode = false;
+        boolean bridgeMode = false;
+        if (args != null) {
+            for (String arg : args) {
+                if ("--headless".equalsIgnoreCase(arg) || "--api-only".equalsIgnoreCase(arg)) {
+                    headlessMode = true;
+                } else if ("--bridge".equalsIgnoreCase(arg)) {
+                    bridgeMode = true;
+                }
+            }
+        }
+
         AppConfig.load();
-        AppLogger.info("MAIN", "Starting WIFINEXUS Corporate Wi-Fi Security System...");
+        String modeLabel = bridgeMode
+                ? " (Laptop Bridge Agent Mode)..."
+                : (headlessMode ? " (Headless Cloud/API Backend Mode)..." : "...");
+        AppLogger.info("MAIN", "Starting WIFINEXUS Corporate Wi-Fi Security System" + modeLabel);
         AppLogger.info("MAIN", "Configuration source: " + AppConfig.getConfigSourceDescription());
 
-        applyDarkThemeDefaults();
-
-        // Register clean shutdown hook for TCP server, Web API, and scanner threads
+        // Register clean shutdown hook for TCP server, Web API, bridge agent, and scanner threads
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             AppLogger.info("MAIN", "Shutdown signal received. Stopping WIFINEXUS services...");
+            WifinexusBridgeAgent.stopAgent();
             NetworkDeviceScanner.stopAutoScan();
             WifinexusWebApiServer.stopServer();
             WifinexusTcpServer.stopServer();
         }, "WIFINEXUS-SHUTDOWN"));
+
+        if (bridgeMode) {
+            String cloudUrl = AppConfig.getBridgeCloudUrl();
+            String bridgeToken = AppConfig.getBridgeToken();
+            if (cloudUrl.isBlank() || bridgeToken.isBlank()) {
+                AppLogger.error("BRIDGE", "WIFINEXUS_CLOUD_URL and WIFINEXUS_BRIDGE_TOKEN must be set to start --bridge mode.");
+                System.exit(1);
+                return;
+            }
+            WifinexusBridgeAgent.startAgent(cloudUrl, bridgeToken, true);
+            AppLogger.info("MAIN", "Laptop Bridge Agent running (TCP port " + AppConfig.getTcpPort()
+                    + " + Nmap -> " + cloudUrl + "). Press Ctrl+C to stop.");
+            try {
+                Thread.sleep(Long.MAX_VALUE);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return;
+        }
+
+        if (headlessMode) {
+            DatabaseConnection.ensureSchemaReady();
+            bootstrapInitialAdminIfConfigured();
+            AccessControlService.reloadController();
+            if (!AppConfig.isCloudMode()) {
+                WifinexusTcpServer.startServer();
+            }
+            WifinexusWebApiServer.startServer();
+            AppLogger.info("MAIN", "Headless backend services started (cloudMode=" + AppConfig.isCloudMode()
+                    + ", port=" + AppConfig.getWebApiPort() + "). Press Ctrl+C to stop.");
+            try {
+                Thread.sleep(Long.MAX_VALUE);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return;
+        }
+
+        applyDarkThemeDefaults();
 
         // Verify MySQL schema non-destructively in background before launching servers
         Thread bootstrapThread = new Thread(() -> {
@@ -40,6 +95,10 @@ public class Main {
             AccessControlService.reloadController();
             WifinexusTcpServer.startServer();
             WifinexusWebApiServer.startServer();
+            // Optionally bridge to cloud backend if configured in local config.properties / env
+            if (!AppConfig.getBridgeCloudUrl().isBlank() && !AppConfig.getBridgeToken().isBlank()) {
+                WifinexusBridgeAgent.startAgent(AppConfig.getBridgeCloudUrl(), AppConfig.getBridgeToken(), false);
+            }
         }, "WIFINEXUS-BOOTSTRAP");
         bootstrapThread.setDaemon(true);
         bootstrapThread.start();
@@ -48,6 +107,20 @@ public class Main {
             AdminLogin login = new AdminLogin();
             login.setVisible(true);
         });
+    }
+
+    private static void bootstrapInitialAdminIfConfigured() {
+        String user = AppConfig.getBootstrapAdminUser();
+        String pass = AppConfig.getBootstrapAdminPassword();
+        if (user.isBlank() || pass.isBlank()) {
+            return;
+        }
+        if (!AdminManager.hasAnyAdmin()) {
+            boolean created = AdminManager.registerAdmin(user, pass);
+            if (created) {
+                AppLogger.security("AUTH", "Bootstrapped initial administrator from environment: " + user);
+            }
+        }
     }
 
     public static void applyDarkThemeDefaults() {

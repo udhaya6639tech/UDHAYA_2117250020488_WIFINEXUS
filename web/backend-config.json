@@ -1,0 +1,5 @@
+{
+  "apiBaseUrl": "",
+  "deploymentMode": "CLOUD_DOCKER_PENDING",
+  "note": "Set apiBaseUrl to your deployed HTTPS Railway/Render backend URL (e.g. https://wifinexus-backend.up.railway.app)."
+}

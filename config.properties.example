@@ -68,9 +68,11 @@ ap.radius.coa.port=3799
 ap.radius.coa.secret=
 ap.radius.radclient.path=/usr/bin/radclient
 
-# Local Web Dashboard REST API (used by web/ frontend when connected locally)
+# Web Dashboard REST API (used by GitHub Pages web frontend & Cloudflare HTTPS tunnel)
 web.api.enabled=true
 web.api.host=127.0.0.1
 web.api.port=8085
-# Optional write-protection token (or set WIFINEXUS_WEB_API_TOKEN env var)
+web.api.allowed.origins=https://udhaya6639tech.github.io,http://127.0.0.1,http://localhost
+web.api.session.ttl.minutes=480
+# Optional automation token (browser dashboard uses real PBKDF2 Admin Login sessions)
 web.api.token=

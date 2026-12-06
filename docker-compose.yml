@@ -1,0 +1,53 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: wifinexus-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-wifinexus}
+      MYSQL_USER: ${MYSQL_USER:-wifinexus_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - wifinexus_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wifinexus-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "${WIFINEXUS_PORT:-8085}:8085"
+    environment:
+      PORT: "8085"
+      WIFINEXUS_CLOUD_MODE: "${WIFINEXUS_CLOUD_MODE:-true}"
+      WIFINEXUS_WEB_API_ENABLED: "true"
+      WIFINEXUS_WEB_API_HOST: "0.0.0.0"
+      WIFINEXUS_WEB_API_ALLOWED_ORIGINS: "${WIFINEXUS_WEB_API_ALLOWED_ORIGINS:-https://udhaya6639tech.github.io,http://127.0.0.1,http://localhost}"
+      WIFINEXUS_DB_URL: "jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-wifinexus}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=8000&socketTimeout=20000"
+      WIFINEXUS_DB_USER: "${MYSQL_USER:-wifinexus_user}"
+      WIFINEXUS_DB_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}"
+      WIFINEXUS_BRIDGE_TOKEN: "${WIFINEXUS_BRIDGE_TOKEN:?Set a strong random WIFINEXUS_BRIDGE_TOKEN in .env}"
+      WIFINEXUS_AP_MODE: "${WIFINEXUS_AP_MODE:-monitoring_only}"
+      WIFINEXUS_AP_NAME: "${WIFINEXUS_AP_NAME:-Samsung Galaxy A16 5G Mobile Hotspot}"
+      WIFINEXUS_AP_SSID: "${WIFINEXUS_AP_SSID:-UV}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/api/health > /dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  wifinexus_mysql_data:
+    driver: local

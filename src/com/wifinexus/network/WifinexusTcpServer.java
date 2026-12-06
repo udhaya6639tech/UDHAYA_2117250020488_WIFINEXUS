@@ -46,6 +46,18 @@ public class WifinexusTcpServer {
 
     private static final List<String> esp32EventLog = new ArrayList<>();
     private static final CopyOnWriteArrayList<Runnable> statusListeners = new CopyOnWriteArrayList<>();
+    private static volatile java.util.Set<String> bridgeAuthorizedIps = null;
+    private static volatile Boolean bridgeGlobalSafe = null;
+
+    public static void setBridgeCloudState(java.util.Set<String> authorizedIps, boolean globalSafe) {
+        bridgeAuthorizedIps = authorizedIps != null ? java.util.Set.copyOf(authorizedIps) : null;
+        bridgeGlobalSafe = globalSafe;
+    }
+
+    public static void clearBridgeCloudState() {
+        bridgeAuthorizedIps = null;
+        bridgeGlobalSafe = null;
+    }
 
     public static void addStatusListener(Runnable listener) {
         if (listener != null) {
@@ -244,24 +256,30 @@ public class WifinexusTcpServer {
                 String deviceIP = clientSocket.getInetAddress().getHostAddress();
                 AppLogger.info("TCP-SERVER", "Incoming TCP connection from " + deviceIP);
 
-                ServerSecurityMonitor.recordConnection(
-                        deviceIP,
-                        "CONNECTION_ATTEMPT",
-                        "Device attempted to connect to WIFINEXUS TCP server"
-                );
-
-                String authStatus = DeviceValidator.getAuthorizationStatus(deviceIP);
+                String authStatus;
+                java.util.Set<String> cloudAllowed = bridgeAuthorizedIps;
+                if (cloudAllowed != null) {
+                    authStatus = cloudAllowed.contains(deviceIP) ? "Authorized" : "Unauthorized";
+                } else {
+                    ServerSecurityMonitor.recordConnection(
+                            deviceIP,
+                            "CONNECTION_ATTEMPT",
+                            "Device attempted to connect to WIFINEXUS TCP server"
+                    );
+                    authStatus = DeviceValidator.getAuthorizationStatus(deviceIP);
+                }
 
                 if ("Authorized".equalsIgnoreCase(authStatus)) {
                     AppLogger.info("TCP-SERVER", "Authorized device accepted: " + deviceIP);
 
-                    ServerSecurityMonitor.recordConnection(
-                            deviceIP,
-                            "AUTHORIZED",
-                            "Authorized device connected successfully"
-                    );
-
-                    DeviceStatusUpdater.updateConnectionStatus(deviceIP, "Online");
+                    if (cloudAllowed == null) {
+                        ServerSecurityMonitor.recordConnection(
+                                deviceIP,
+                                "AUTHORIZED",
+                                "Authorized device connected successfully"
+                        );
+                        DeviceStatusUpdater.updateConnectionStatus(deviceIP, "Online");
+                    }
 
                     ExecutorService pool = threadPool;
                     if (pool != null && !pool.isShutdown()) {
@@ -278,13 +296,14 @@ public class WifinexusTcpServer {
 
                     AppLogger.security("TCP-SERVER", alertType + " rejected: " + deviceIP);
 
-                    ServerSecurityMonitor.recordConnection(
-                            deviceIP,
-                            "UNAUTHORIZED",
-                            description
-                    );
-
-                    SecurityAlertManager.generateAlertIfNotDuplicate(deviceIP, alertType, description);
+                    if (cloudAllowed == null) {
+                        ServerSecurityMonitor.recordConnection(
+                                deviceIP,
+                                "UNAUTHORIZED",
+                                description
+                        );
+                        SecurityAlertManager.generateAlertIfNotDuplicate(deviceIP, alertType, description);
+                    }
                     sendCommandToESP32("ALERT");
                     appendEsp32Event("Rejected unauthorized TCP client: " + deviceIP + " (" + authStatus + ")");
 
@@ -343,7 +362,12 @@ public class WifinexusTcpServer {
 
             // Sync ESP32 immediately with overall global security state
             // (sends SAFE ONLY if no blocked devices or unresolved alerts exist; otherwise ALERT)
-            AccessControlService.evaluateAndSyncEsp32State("ESP32 connected (" + deviceIP + ")");
+            Boolean cloudSafe = bridgeGlobalSafe;
+            if (cloudSafe != null) {
+                sendCommandToESP32(cloudSafe ? "SAFE" : "ALERT");
+            } else {
+                AccessControlService.evaluateAndSyncEsp32State("ESP32 connected (" + deviceIP + ")");
+            }
 
             String message;
             while (serverStarted.get() && (message = reader.readLine()) != null) {
@@ -360,7 +384,9 @@ public class WifinexusTcpServer {
                         }
                     }
                     lastHeartbeatTime = LocalDateTime.now().format(TIME_FMT);
-                    DeviceStatusUpdater.updateConnectionStatus(deviceIP, "Online");
+                    if (bridgeAuthorizedIps == null) {
+                        DeviceStatusUpdater.updateConnectionStatus(deviceIP, "Online");
+                    }
                     AppLogger.info("ESP32", "Heartbeat PING received from " + deviceIP + " -> PONG sent");
                     appendEsp32Event("RX <- PING | TX -> PONG");
                 } else {
@@ -390,7 +416,9 @@ public class WifinexusTcpServer {
                 }
             }
             // Mark connection Offline WITHOUT altering authorization_status
-            DeviceStatusUpdater.updateConnectionStatus(deviceIP, "Offline");
+            if (bridgeAuthorizedIps == null) {
+                DeviceStatusUpdater.updateConnectionStatus(deviceIP, "Offline");
+            }
             notifyStatusListeners();
         }
     }

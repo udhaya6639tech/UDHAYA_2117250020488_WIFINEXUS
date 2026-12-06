@@ -255,6 +255,18 @@ code {
     color: #bdf8da;
 }
 
+.mode-banner-error {
+    background: rgba(255, 82, 99, 0.14);
+    color: #ffc2c8;
+    border-bottom-color: rgba(255, 82, 99, 0.45);
+}
+
+.mode-banner-warn {
+    background: rgba(255, 193, 74, 0.12);
+    color: #ffe3a3;
+    border-bottom-color: rgba(255, 193, 74, 0.4);
+}
+
 .content {
     padding: 22px 24px 36px;
     display: flex;
@@ -448,8 +460,60 @@ code {
     white-space: nowrap;
 }
 
-.btn:hover { filter: brightness(1.1); }
-.btn:active { transform: translateY(1px); }
+.btn:hover:not(:disabled) { filter: brightness(1.1); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Auth Gate & Live Runtime Panels */
+.auth-panel {
+    max-width: 540px;
+    width: 100%;
+    margin: 22px auto;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--cyan);
+    border-radius: 14px;
+    padding: 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.auth-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.auth-health-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #0b1425;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.info-kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.info-kv-item {
+    background: #0d172a;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+}
+
+.text-cyan { color: var(--cyan); }
+
+@media (max-width: 860px) {
+    .info-kv-grid { grid-template-columns: 1fr; }
+}
 
 .btn-primary { background: linear-gradient(135deg, #009fb8, #2563eb); color: #fff; }
 .btn-secondary { background: var(--bg-card-alt); color: var(--text); border: 1px solid var(--border); }
