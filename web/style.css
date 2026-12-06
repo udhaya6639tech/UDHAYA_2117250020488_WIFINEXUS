@@ -208,6 +208,11 @@ code {
     min-width: 0;
 }
 
+.topbar-left > div {
+    min-width: 0;
+    flex: 1;
+}
+
 .page-title {
     font-size: 1.25rem;
     font-weight: 700;
