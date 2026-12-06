@@ -323,10 +323,14 @@ public final class AppConfig {
     }
 
     public static String getWebApiHost() {
-        if (isCloudMode()) {
-            return get("web.api.host", "WIFINEXUS_WEB_API_HOST", "0.0.0.0");
+        String envHost = System.getenv("WIFINEXUS_WEB_API_HOST");
+        if (envHost != null && !envHost.isBlank()) {
+            return envHost.trim();
         }
-        return get("web.api.host", "WIFINEXUS_WEB_API_HOST", "127.0.0.1");
+        if (isCloudMode()) {
+            return "0.0.0.0";
+        }
+        return get("web.api.host", null, "127.0.0.1");
     }
 
     public static int getWebApiPort() {

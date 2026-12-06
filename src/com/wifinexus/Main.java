@@ -70,13 +70,18 @@ public class Main {
         }
 
         if (headlessMode) {
-            DatabaseConnection.ensureSchemaReady();
-            bootstrapInitialAdminIfConfigured();
-            AccessControlService.reloadController();
+            // Bind HTTP REST API port immediately so cloud PaaS health probes (Render/Railway) detect $PORT right away
+            WifinexusWebApiServer.startServer();
             if (!AppConfig.isCloudMode()) {
                 WifinexusTcpServer.startServer();
             }
-            WifinexusWebApiServer.startServer();
+            Thread cloudInit = new Thread(() -> {
+                DatabaseConnection.ensureSchemaReady();
+                bootstrapInitialAdminIfConfigured();
+                AccessControlService.reloadController();
+            }, "WIFINEXUS-CLOUD-INIT");
+            cloudInit.setDaemon(true);
+            cloudInit.start();
             AppLogger.info("MAIN", "Headless backend services started (cloudMode=" + AppConfig.isCloudMode()
                     + ", port=" + AppConfig.getWebApiPort() + "). Press Ctrl+C to stop.");
             try {

@@ -382,7 +382,7 @@ public final class WifinexusWebApiServer {
                     + "\"mode\":" + q(cloud ? "CLOUD_DOCKER_BACKEND" : "LIVE_BACKEND") + ","
                     + "\"cloudMode\":" + cloud + ","
                     + "\"backendStatus\":\"CONNECTED\","
-                    + "\"version\":\"2.3.0\","
+                    + "\"version\":\"2.4.0\","
                     + "\"authRequired\":true,"
                     + "\"databaseConnected\":" + db.connected + ","
                     + "\"databaseLatencyMs\":" + db.latencyMs + ","
