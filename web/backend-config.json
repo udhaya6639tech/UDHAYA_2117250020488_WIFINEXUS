@@ -1,5 +1,6 @@
 {
-  "apiBaseUrl": "",
-  "deploymentMode": "CLOUD_DOCKER_PENDING",
-  "note": "Set apiBaseUrl to your deployed HTTPS Railway/Render backend URL (e.g. https://wifinexus-backend.up.railway.app)."
+  "apiBaseUrl": "https://wifinexus-backend.onrender.com",
+  "deploymentMode": "RENDER_DOCKER_CLOUD",
+  "database": "TiDB Cloud Serverless (External Persistent MySQL)",
+  "note": "Permanent HTTPS Render Docker backend for WIFINEXUS GitHub Pages frontend."
 }
