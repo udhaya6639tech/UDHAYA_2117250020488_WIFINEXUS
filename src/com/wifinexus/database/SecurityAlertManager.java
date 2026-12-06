@@ -1,0 +1,185 @@
+package com.wifinexus.database;
+
+import com.wifinexus.config.AppLogger;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+public class SecurityAlertManager {
+
+    public static boolean generateAlert(
+            String deviceIP,
+            String alertType,
+            String description) {
+
+        String sql = """
+            INSERT INTO security_alerts
+            (device_ip, alert_type, description, status)
+            VALUES (?, ?, ?, 'Unresolved')
+            """;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+
+            statement.setString(1, deviceIP == null ? "UNKNOWN" : deviceIP.trim());
+            statement.setString(2, alertType == null ? "SECURITY ALERT" : alertType.trim());
+            statement.setString(3, description == null ? "" : description.trim());
+
+            int rows = statement.executeUpdate();
+            if (rows > 0) {
+                AppLogger.security("ALERTS", "Alert created [" + alertType + "] for " + deviceIP + ": " + description);
+                return true;
+            }
+        } catch (SQLException e) {
+            AppLogger.error("ALERTS", "Failed to save security alert for " + deviceIP, e);
+        }
+        return false;
+    }
+
+    /**
+     * Generates a new alert only if there is no existing Unresolved alert
+     * for the same device IP and alert type, preventing duplicate alert floods.
+     */
+    public static boolean generateAlertIfNotDuplicate(
+            String deviceIP,
+            String alertType,
+            String description) {
+
+        String cleanIp = deviceIP == null ? "UNKNOWN" : deviceIP.trim();
+        String cleanType = alertType == null ? "SECURITY ALERT" : alertType.trim();
+
+        String checkSql = """
+            SELECT COUNT(*) FROM security_alerts
+            WHERE device_ip = ? AND alert_type = ? AND status = 'Unresolved'
+            """;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement checkPs = connection.prepareStatement(checkSql)) {
+            checkPs.setString(1, cleanIp);
+            checkPs.setString(2, cleanType);
+            try (ResultSet rs = checkPs.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    return false;
+                }
+            }
+        } catch (SQLException e) {
+            AppLogger.error("ALERTS", "Duplicate alert check failed for " + cleanIp, e);
+        }
+
+        return generateAlert(cleanIp, cleanType, description);
+    }
+
+    public static boolean resolveAlert(int alertId, String resolvedBy) throws SQLException {
+        String sql = """
+            UPDATE security_alerts
+            SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
+            WHERE alert_id = ?
+            """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+            statement.setInt(2, alertId);
+            boolean updated = statement.executeUpdate() > 0;
+            if (updated) {
+                AppLogger.security("ALERTS", "Alert #" + alertId + " marked Resolved by " + resolvedBy);
+            }
+            return updated;
+        }
+    }
+
+    public static int resolveAllUnresolved(String resolvedBy) throws SQLException {
+        String sql = """
+            UPDATE security_alerts
+            SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
+            WHERE status = 'Unresolved'
+            """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+            int count = statement.executeUpdate();
+            if (count > 0) {
+                AppLogger.security("ALERTS", "Resolved " + count + " open security alert(s) by " + resolvedBy);
+            }
+            return count;
+        }
+    }
+
+    public static int resolveAlertsForIp(String deviceIP, String resolvedBy) throws SQLException {
+        String sql = """
+            UPDATE security_alerts
+            SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
+            WHERE device_ip = ? AND status = 'Unresolved'
+            """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+            statement.setString(2, deviceIP.trim());
+            return statement.executeUpdate();
+        }
+    }
+
+    public static int getUnresolvedAlertCount() throws SQLException {
+        String sql = "SELECT COUNT(*) FROM security_alerts WHERE status = 'Unresolved'";
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet rs = statement.executeQuery()) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
+
+    public static List<Object[]> getAlerts(String statusFilter, int limit) throws SQLException {
+        List<Object[]> rows = new ArrayList<>();
+        boolean filterApplied = statusFilter != null && !"ALL".equalsIgnoreCase(statusFilter);
+        String sql = filterApplied
+                ? """
+                  SELECT alert_id, device_ip, alert_type, description, alert_time, status, resolved_by
+                  FROM security_alerts
+                  WHERE status = ?
+                  ORDER BY alert_id DESC
+                  LIMIT ?
+                  """
+                : """
+                  SELECT alert_id, device_ip, alert_type, description, alert_time, status, resolved_by
+                  FROM security_alerts
+                  ORDER BY alert_id DESC
+                  LIMIT ?
+                  """;
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            if (filterApplied) {
+                statement.setString(1, statusFilter);
+                statement.setInt(2, limit);
+            } else {
+                statement.setInt(1, limit);
+            }
+
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new Object[]{
+                            rs.getInt("alert_id"),
+                            rs.getString("device_ip"),
+                            rs.getString("alert_type"),
+                            rs.getString("description"),
+                            rs.getTimestamp("alert_time"),
+                            rs.getString("status"),
+                            rs.getString("resolved_by") != null ? rs.getString("resolved_by") : "-"
+                    });
+                }
+            }
+        }
+        return rows;
+    }
+
+    public static void main(String[] args) {
+        generateAlertIfNotDuplicate(
+                "192.168.99.99",
+                "UNAUTHORIZED DEVICE",
+                "Manual test alert from SecurityAlertManager"
+        );
+    }
+}

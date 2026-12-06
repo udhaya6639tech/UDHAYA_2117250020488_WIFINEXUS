@@ -1,0 +1,357 @@
+package com.wifinexus.config;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Properties;
+
+/**
+ * Centralized configuration loader for WIFINEXUS.
+ * Priority (highest to lowest):
+ *   1. Environment variables (WIFINEXUS_DB_URL, WIFINEXUS_DB_USER, WIFINEXUS_DB_PASSWORD, etc.)
+ *   2. External config.properties (current working dir, JAR directory, or ~/.wifinexus/config.properties)
+ *   3. Bundled default-config.properties (non-sensitive defaults only)
+ */
+public final class AppConfig {
+
+    private static final Properties properties = new Properties();
+    private static volatile Path loadedConfigPath = null;
+    private static volatile boolean initialized = false;
+
+    private AppConfig() {
+    }
+
+    public static synchronized void load() {
+        if (initialized) {
+            return;
+        }
+        reload();
+    }
+
+    public static synchronized void reload() {
+        properties.clear();
+        loadedConfigPath = null;
+
+        // 1. Load bundled non-sensitive defaults
+        try (InputStream in = AppConfig.class.getResourceAsStream("/default-config.properties")) {
+            if (in != null) {
+                properties.load(in);
+            }
+        } catch (IOException e) {
+            System.err.println("Could not load bundled default-config.properties: " + e.getMessage());
+        }
+
+        // 2. Locate and load external config.properties
+        Path externalPath = findExternalConfigFile();
+        if (externalPath != null && Files.isRegularFile(externalPath)) {
+            try (InputStream in = Files.newInputStream(externalPath)) {
+                properties.load(in);
+                loadedConfigPath = externalPath.toAbsolutePath().normalize();
+            } catch (IOException e) {
+                System.err.println("Could not read config file " + externalPath + ": " + e.getMessage());
+            }
+        }
+
+        initialized = true;
+    }
+
+    private static Path findExternalConfigFile() {
+        String customPath = System.getProperty("wifinexus.config");
+        if (customPath != null && !customPath.isBlank()) {
+            Path p = Paths.get(customPath);
+            if (Files.isRegularFile(p)) {
+                return p;
+            }
+        }
+
+        String envPath = System.getenv("WIFINEXUS_CONFIG");
+        if (envPath != null && !envPath.isBlank()) {
+            Path p = Paths.get(envPath);
+            if (Files.isRegularFile(p)) {
+                return p;
+            }
+        }
+
+        // Current working directory
+        Path cwdConfig = Paths.get("config.properties");
+        if (Files.isRegularFile(cwdConfig)) {
+            return cwdConfig;
+        }
+
+        // Next to running JAR or classes root
+        try {
+            Path codeLocation = Paths.get(
+                    AppConfig.class.getProtectionDomain().getCodeSource().getLocation().toURI()
+            );
+            Path baseDir = Files.isRegularFile(codeLocation) ? codeLocation.getParent() : codeLocation;
+            if (baseDir != null) {
+                Path sibling = baseDir.resolve("config.properties");
+                if (Files.isRegularFile(sibling)) {
+                    return sibling;
+                }
+                Path parent = baseDir.getParent();
+                if (parent != null) {
+                    Path parentConfig = parent.resolve("config.properties");
+                    if (Files.isRegularFile(parentConfig)) {
+                        return parentConfig;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall through to user home check
+        }
+
+        // User home fallback
+        Path homeConfig = Paths.get(System.getProperty("user.home"), ".wifinexus", "config.properties");
+        if (Files.isRegularFile(homeConfig)) {
+            return homeConfig;
+        }
+
+        return null;
+    }
+
+    public static String get(String key, String envVar, String defaultValue) {
+        load();
+        if (envVar != null && !envVar.isBlank()) {
+            String envVal = System.getenv(envVar);
+            if (envVal != null && !envVal.isBlank()) {
+                return envVal.trim();
+            }
+        }
+        String propVal = properties.getProperty(key);
+        if (propVal != null && !propVal.isBlank()) {
+            return propVal.trim();
+        }
+        return defaultValue;
+    }
+
+    public static int getInt(String key, String envVar, int defaultValue) {
+        String value = get(key, envVar, String.valueOf(defaultValue));
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+
+    public static boolean getBoolean(String key, String envVar, boolean defaultValue) {
+        String value = get(key, envVar, String.valueOf(defaultValue));
+        return Boolean.parseBoolean(value);
+    }
+
+    public static String getDbUrl() {
+        return get(
+                "db.url",
+                "WIFINEXUS_DB_URL",
+                "jdbc:mysql://localhost:3306/wifinexus?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=15000"
+        );
+    }
+
+    public static String getDbUser() {
+        return get("db.user", "WIFINEXUS_DB_USER", "wifinexus_user");
+    }
+
+    public static String getDbPassword() {
+        load();
+        String envVal = System.getenv("WIFINEXUS_DB_PASSWORD");
+        if (envVal != null) {
+            return envVal;
+        }
+        String propVal = properties.getProperty("db.password");
+        return propVal != null ? propVal : "";
+    }
+
+    public static int getTcpPort() {
+        return getInt("tcp.port", "WIFINEXUS_TCP_PORT", 5000);
+    }
+
+    public static int getHeartbeatTimeoutMs() {
+        return getInt("tcp.heartbeat.timeout.ms", "WIFINEXUS_HEARTBEAT_TIMEOUT_MS", 15000);
+    }
+
+    public static String getScanSubnet() {
+        return get("network.scan.subnet", "WIFINEXUS_SCAN_SUBNET", "auto");
+    }
+
+    public static String getGatewayIp() {
+        return get("network.gateway.ip", "WIFINEXUS_GATEWAY_IP", "auto");
+    }
+
+    public static String getNmapPath() {
+        return get("network.nmap.path", "WIFINEXUS_NMAP_PATH", "/usr/bin/nmap");
+    }
+
+    public static int getScanTimeoutSeconds() {
+        return getInt("network.scan.timeout.seconds", "WIFINEXUS_SCAN_TIMEOUT_SECONDS", 45);
+    }
+
+    public static boolean isAutoScanEnabled() {
+        return getBoolean("network.auto.scan.enabled", "WIFINEXUS_AUTO_SCAN_ENABLED", false);
+    }
+
+    public static int getAutoScanIntervalSeconds() {
+        return Math.max(10, getInt("network.auto.scan.interval.seconds", "WIFINEXUS_AUTO_SCAN_INTERVAL", 30));
+    }
+
+    // Access Point Enforcement Settings
+    public static String getApMode() {
+        return get("ap.mode", "WIFINEXUS_AP_MODE", "auto");
+    }
+
+    public static String getApName() {
+        return get("ap.name", "WIFINEXUS_AP_NAME", "Samsung Galaxy A16 5G Mobile Hotspot");
+    }
+
+    public static String getApSsid() {
+        return get("ap.ssid", "WIFINEXUS_AP_SSID", "UV");
+    }
+
+    public static String getRouterTransport() {
+        return get("ap.router.transport", "WIFINEXUS_AP_ROUTER_TRANSPORT", "ubus_http");
+    }
+
+    public static String getRouterHost() {
+        return get("ap.router.host", "WIFINEXUS_AP_ROUTER_HOST", "");
+    }
+
+    public static int getRouterPort() {
+        return getInt("ap.router.port", "WIFINEXUS_AP_ROUTER_PORT", 80);
+    }
+
+    public static String getRouterUrl() {
+        return get("ap.router.url", "WIFINEXUS_AP_ROUTER_URL", "");
+    }
+
+    public static String getRouterUsername() {
+        return get("ap.router.username", "WIFINEXUS_AP_ROUTER_USER", "root");
+    }
+
+    public static String getRouterPassword() {
+        return getSecret("ap.router.password", "WIFINEXUS_AP_PASSWORD");
+    }
+
+    public static String getRouterSshKeyPath() {
+        return get("ap.router.ssh.key", "WIFINEXUS_AP_SSH_KEY", "");
+    }
+
+    public static String getRouterWirelessIface() {
+        return get("ap.router.wireless.iface", "WIFINEXUS_AP_WIFI_IFACE", "wlan0");
+    }
+
+    public static String getRouterUciSection() {
+        return get("ap.router.uci.section", "WIFINEXUS_AP_UCI_SECTION", "default_radio0");
+    }
+
+    public static int getRouterTimeoutSeconds() {
+        return Math.max(2, getInt("ap.router.timeout.seconds", "WIFINEXUS_AP_TIMEOUT_SECONDS", 8));
+    }
+
+    public static String getRadiusDbUrl() {
+        return get("ap.radius.db.url", "WIFINEXUS_RADIUS_DB_URL", "");
+    }
+
+    public static String getRadiusDbUser() {
+        return get("ap.radius.db.user", "WIFINEXUS_RADIUS_DB_USER", "");
+    }
+
+    public static String getRadiusDbPassword() {
+        return getSecret("ap.radius.db.password", "WIFINEXUS_RADIUS_DB_PASSWORD");
+    }
+
+    public static String getRadiusNasIp() {
+        return get("ap.radius.nas.ip", "WIFINEXUS_RADIUS_NAS_IP", "");
+    }
+
+    public static int getRadiusCoaPort() {
+        return getInt("ap.radius.coa.port", "WIFINEXUS_RADIUS_COA_PORT", 3799);
+    }
+
+    public static String getRadiusCoaSecret() {
+        return getSecret("ap.radius.coa.secret", "WIFINEXUS_RADIUS_COA_SECRET");
+    }
+
+    public static String getRadclientPath() {
+        return get("ap.radius.radclient.path", "WIFINEXUS_RADCLIENT_PATH", "/usr/bin/radclient");
+    }
+
+    // Android Hotspot Controller Companion APK settings
+    public static String getAndroidHost() {
+        return get("ap.android.host", "WIFINEXUS_ANDROID_HOST", "auto");
+    }
+
+    public static int getAndroidPort() {
+        return getInt("ap.android.port", "WIFINEXUS_ANDROID_PORT", 8765);
+    }
+
+    public static String getAndroidToken() {
+        return getSecret("ap.android.token", "WIFINEXUS_ANDROID_TOKEN");
+    }
+
+    public static int getAndroidTimeoutSeconds() {
+        return Math.max(2, getInt("ap.android.timeout.seconds", "WIFINEXUS_ANDROID_TIMEOUT", 8));
+    }
+
+    // Optional local Web Dashboard REST API settings
+    public static boolean isWebApiEnabled() {
+        return getBoolean("web.api.enabled", "WIFINEXUS_WEB_API_ENABLED", true);
+    }
+
+    public static String getWebApiHost() {
+        return get("web.api.host", "WIFINEXUS_WEB_API_HOST", "127.0.0.1");
+    }
+
+    public static int getWebApiPort() {
+        return getInt("web.api.port", "WIFINEXUS_WEB_API_PORT", 8085);
+    }
+
+    public static String getWebApiToken() {
+        return getSecret("web.api.token", "WIFINEXUS_WEB_API_TOKEN");
+    }
+
+    private static String getSecret(String key, String envVar) {
+        load();
+        if (envVar != null && !envVar.isBlank()) {
+            String envVal = System.getenv(envVar);
+            if (envVal != null) {
+                return envVal;
+            }
+        }
+        String propVal = properties.getProperty(key);
+        return propVal != null ? propVal : "";
+    }
+
+    public static synchronized void setRuntimeOverride(String key, String value) {
+        load();
+        if (value == null) {
+            properties.remove(key);
+        } else {
+            properties.setProperty(key, value);
+        }
+    }
+
+    public static String getConfigSourceDescription() {
+        load();
+        boolean envOverride = System.getenv("WIFINEXUS_DB_URL") != null
+                || System.getenv("WIFINEXUS_DB_USER") != null
+                || System.getenv("WIFINEXUS_DB_PASSWORD") != null;
+        if (loadedConfigPath != null) {
+            return loadedConfigPath.toString() + (envOverride ? " (+ env overrides)" : "");
+        }
+        return envOverride ? "Environment variables" : "Built-in defaults (no config.properties found)";
+    }
+
+    public static synchronized void setAndSaveRuntimeProperty(String key, String value) {
+        load();
+        properties.setProperty(key, value);
+        Path target = loadedConfigPath != null ? loadedConfigPath : Paths.get("config.properties");
+        try (OutputStream out = Files.newOutputStream(target)) {
+            properties.store(out, "WIFINEXUS Runtime Configuration");
+            loadedConfigPath = target.toAbsolutePath().normalize();
+        } catch (IOException e) {
+            AppLogger.warn("CONFIG", "Could not persist property '" + key + "' to " + target + ": " + e.getMessage());
+        }
+    }
+}

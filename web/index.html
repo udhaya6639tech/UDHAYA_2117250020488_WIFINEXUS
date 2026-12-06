@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#070d19">
+    <title>WIFINEXUS | AI-Powered Corporate Wi-Fi Security System</title>
+    <link rel="icon" type="image/png" href="./assets/wifinexus.png">
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div id="mobileOverlay" class="mobile-overlay" aria-hidden="true"></div>
+
+    <div class="app-shell">
+        <!-- Sidebar Navigation -->
+        <aside id="sidebar" class="sidebar" aria-label="Main Navigation">
+            <div class="brand">
+                <img src="./assets/wifinexus.png" alt="WIFINEXUS Logo" class="brand-logo">
+                <div>
+                    <div class="brand-title">WIFINEXUS</div>
+                    <div class="brand-sub">CORPORATE WI-FI SOC</div>
+                </div>
+                <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close Menu">&times;</button>
+            </div>
+
+            <nav class="nav-list">
+                <button class="nav-item active" data-page="overview">
+                    <span class="nav-dot"></span><span>Overview Dashboard</span>
+                </button>
+                <button class="nav-item" data-page="devices">
+                    <span class="nav-dot"></span><span>Wi-Fi Devices</span>
+                </button>
+                <button class="nav-item" data-page="accesslists">
+                    <span class="nav-dot"></span><span>Authorized &amp; Unauthorized</span>
+                </button>
+                <button class="nav-item" data-page="alerts">
+                    <span class="nav-dot"></span><span>Security Alerts</span>
+                    <span id="navAlertBadge" class="badge badge-danger">0</span>
+                </button>
+                <button class="nav-item" data-page="network">
+                    <span class="nav-dot"></span><span>Network Monitoring</span>
+                </button>
+                <button class="nav-item" data-page="esp32">
+                    <span class="nav-dot"></span><span>ESP32 Status</span>
+                </button>
+                <button class="nav-item" data-page="database">
+                    <span class="nav-dot"></span><span>Database Status</span>
+                </button>
+                <button class="nav-item" data-page="about">
+                    <span class="nav-dot"></span><span>Application Info</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-status-box">
+                    <div class="mini-label">BACKEND MODE</div>
+                    <div id="sidebarModeText" class="mini-value text-amber">DEMO MODE</div>
+                </div>
+                <button id="openConnectModalBtn" class="btn btn-outline btn-full">Connect Local Backend</button>
+                <div class="version-text">WIFINEXUS Web v2.1 &middot; GitHub Pages</div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <div class="main-wrap">
+            <!-- Top Bar -->
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button id="menuToggleBtn" class="icon-btn mobile-only" aria-label="Open Navigation">&#9776;</button>
+                    <div>
+                        <h1 id="pageTitle" class="page-title">Overview Dashboard</h1>
+                        <p id="pageSubtitle" class="page-subtitle">AI-Powered Corporate Wi-Fi Security Operations Center</p>
+                    </div>
+                </div>
+                <div class="topbar-right">
+                    <span id="modePill" class="status-pill pill-demo">DEMO MODE</span>
+                    <span id="globalSecurityPill" class="status-pill pill-safe">&#9679; NETWORK SAFE</span>
+                    <button id="refreshAllBtn" class="btn btn-secondary">Refresh</button>
+                </div>
+            </header>
+
+            <!-- Honest Mode Disclosure Banner -->
+            <div id="modeBanner" class="mode-banner mode-banner-demo" role="status">
+                <div class="mode-banner-text">
+                    <strong>DEMO MODE (Static GitHub Pages Preview):</strong>
+                    GitHub Pages hosts static HTML/CSS/JavaScript and cannot directly execute Java, MySQL, Nmap, Java RMI, or ESP32 TCP sockets.
+                    Displayed records are clearly labelled <strong>demonstration data</strong>. To view live MySQL/ESP32 data, run <code>WIFINEXUS.jar</code> locally and click <strong>Connect Local Backend</strong>.
+                </div>
+                <button id="bannerConnectBtn" class="btn btn-primary btn-sm">Connect Backend</button>
+            </div>
+
+            <!-- Page Views -->
+            <main class="content">
+
+                <!-- 1. OVERVIEW -->
+                <section id="page-overview" class="page active">
+                    <div class="kpi-grid">
+                        <div class="kpi-card accent-green">
+                            <div class="kpi-label">AUTHORIZED DEVICES</div>
+                            <div id="kpiAuthorized" class="kpi-value">0</div>
+                            <div class="kpi-sub">Approved in registry</div>
+                        </div>
+                        <div class="kpi-card accent-red">
+                            <div class="kpi-label">UNAUTHORIZED DEVICES</div>
+                            <div id="kpiUnauthorized" class="kpi-value">0</div>
+                            <div class="kpi-sub">Flagged for access denial</div>
+                        </div>
+                        <div class="kpi-card accent-amber">
+                            <div class="kpi-label">OPEN SECURITY ALERTS</div>
+                            <div id="kpiAlerts" class="kpi-value">0</div>
+                            <div class="kpi-sub">Unresolved incidents</div>
+                        </div>
+                        <div class="kpi-card accent-cyan">
+                            <div class="kpi-label">ESP32 / SYSTEM STATE</div>
+                            <div id="kpiEspState" class="kpi-value">SAFE</div>
+                            <div id="kpiEspSub" class="kpi-sub">Green LED ON &middot; Red LED OFF</div>
+                        </div>
+                    </div>
+
+                    <div class="split-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Access Point &amp; Global Enforcement Status</h2>
+                                <span id="overviewApBadge" class="badge badge-amber">MONITORING ONLY</span>
+                            </div>
+                            <p id="overviewApSummary" class="muted-text"></p>
+                            <div class="info-callout">
+                                <strong>Honest Enforcement Guarantee:</strong>
+                                WIFINEXUS separates database authorization (<code>AUTHORIZED</code> / <code>UNAUTHORIZED</code>) from confirmed network-level enforcement. On a Samsung Galaxy A16 5G mobile hotspot, third-party apps cannot obtain Android's system-only <code>TETHER_PRIVILEGED</code> permission, so devices are honestly reported as <code>MONITORING ONLY</code> unless enforced by a compatible OpenWrt/RADIUS access point.
+                            </div>
+                            <div class="btn-row">
+                                <button class="btn btn-primary" data-jump="devices">Manage Wi-Fi Devices</button>
+                                <button class="btn btn-secondary" data-jump="network">Run Network Scan</button>
+                                <button class="btn btn-secondary" data-jump="esp32">Inspect ESP32 Status</button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>ESP32 Live Security Indicator</h2>
+                                <span id="overviewLedLabel" class="badge badge-green">GREEN LED ON</span>
+                            </div>
+                            <div class="mini-esp-preview">
+                                <div class="led-indicator">
+                                    <span id="overviewGreenLed" class="led led-green on"></span>
+                                    <span>GPIO 18 &middot; Green LED (SAFE)</span>
+                                </div>
+                                <div class="led-indicator">
+                                    <span id="overviewRedLed" class="led led-red"></span>
+                                    <span>GPIO 19 &middot; Red LED (ALERT)</span>
+                                </div>
+                                <div class="mini-note">Global Rule: SAFE is only sent when 0 unauthorized devices and 0 open alerts remain. No buzzer configured.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Recent Security &amp; Enforcement Activity</h2>
+                            <button class="btn btn-secondary btn-sm" data-jump="alerts">View All Alerts</button>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Device IP</th>
+                                        <th>Event Type</th>
+                                        <th>Description</th>
+                                        <th>Status</th>
+                                        <th>Timestamp</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="overviewActivityBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2. WI-FI DEVICES -->
+                <section id="page-devices" class="page">
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Wi-Fi Device Registry &amp; Access Enforcement</h2>
+                                <p class="muted-text">Distinguishes authorization policy (AUTHORIZED / UNAUTHORIZED) from verified AP enforcement state.</p>
+                            </div>
+                            <div class="toolbar">
+                                <select id="deviceFilterSelect" class="input-control" aria-label="Filter devices">
+                                    <option value="ALL">All Devices</option>
+                                    <option value="AUTHORIZED">Authorized Only</option>
+                                    <option value="UNAUTHORIZED">Unauthorized Devices</option>
+                                </select>
+                                <input id="deviceSearchInput" type="search" class="input-control" placeholder="Search name, IP, MAC...">
+                                <button id="openAddDeviceBtn" class="btn btn-primary">+ Register Device</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Device</th>
+                                        <th>MAC Address</th>
+                                        <th>IP Address</th>
+                                        <th>Type</th>
+                                        <th>Authorization</th>
+                                        <th>Network Enforcement</th>
+                                        <th>Connection</th>
+                                        <th>Last Seen</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="devicesTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 3. AUTHORIZED & UNAUTHORIZED LISTS -->
+                <section id="page-accesslists" class="page">
+                    <div class="split-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Authorized Devices</h2>
+                                <span id="authListCount" class="badge badge-green">0</span>
+                            </div>
+                            <p class="muted-text">Trusted devices permitted on the corporate Wi-Fi network.</p>
+                            <div id="authorizedListContainer" class="device-card-list"></div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Unauthorized Devices</h2>
+                                <span id="unauthListCount" class="badge badge-danger">0</span>
+                            </div>
+                            <p class="muted-text">Devices flagged unauthorized. Triggers security alert and ESP32 Red LED.</p>
+                            <div id="unauthorizedListContainer" class="device-card-list"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. SECURITY ALERTS -->
+                <section id="page-alerts" class="page">
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Security Alert Center</h2>
+                                <p class="muted-text">Unauthorized device detections, access attempts, and resolution history.</p>
+                            </div>
+                            <div class="toolbar">
+                                <select id="alertFilterSelect" class="input-control" aria-label="Filter alerts">
+                                    <option value="ALL">All Alerts</option>
+                                    <option value="Unresolved">Unresolved Only</option>
+                                    <option value="Resolved">Resolved Only</option>
+                                </select>
+                                <button id="resolveAllAlertsBtn" class="btn btn-success">Resolve All Open</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Alert ID</th>
+                                        <th>Device IP</th>
+                                        <th>Type</th>
+                                        <th>Description</th>
+                                        <th>Time</th>
+                                        <th>Status</th>
+                                        <th>Resolved By</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="alertsTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 5. NETWORK MONITORING -->
+                <section id="page-network" class="page">
+                    <div class="kpi-grid">
+                        <div class="kpi-card accent-cyan">
+                            <div class="kpi-label">ACTIVE INTERFACE</div>
+                            <div id="netIface" class="kpi-value sm">wlp1s0</div>
+                        </div>
+                        <div class="kpi-card accent-blue">
+                            <div class="kpi-label">LOCAL HOST IP</div>
+                            <div id="netLocalIp" class="kpi-value sm">10.44.22.131</div>
+                        </div>
+                        <div class="kpi-card accent-green">
+                            <div class="kpi-label">HOTSPOT GATEWAY</div>
+                            <div id="netGateway" class="kpi-value sm">10.44.22.34</div>
+                        </div>
+                        <div class="kpi-card accent-amber">
+                            <div class="kpi-label">SCAN SUBNET</div>
+                            <div id="netSubnet" class="kpi-value sm">10.44.22.0/24</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Detected Network Devices (Nmap Discovery vs. Registry)</h2>
+                                <p id="netScanMessage" class="muted-text">Ready to scan active subnet.</p>
+                            </div>
+                            <button id="runNetworkScanBtn" class="btn btn-primary">Run Network Scan</button>
+                        </div>
+                        <div class="info-callout">
+                            <strong>Scanning Scope &amp; Limitations:</strong>
+                            Real Nmap host discovery runs inside the Java backend on Ubuntu Linux. Browser-only GitHub Pages mode displays clearly labelled demonstration discovery results. On mobile hotspots, sleeping phones or clients behind strict firewalls/AP isolation may not reply to non-root Nmap probes.
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Detected IP</th>
+                                        <th>Hostname</th>
+                                        <th>MAC / Source</th>
+                                        <th>Registry Match</th>
+                                        <th>Registered Name</th>
+                                        <th>Security Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="networkTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 6. ESP32 STATUS -->
+                <section id="page-esp32" class="page">
+                    <div class="split-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>ESP32-WROOM-32 DevKit V1 Visual Monitor</h2>
+                                <span id="espConnBadge" class="badge badge-green">SIMULATED ONLINE</span>
+                            </div>
+
+                            <div class="esp-hardware-panel">
+                                <div class="oled-screen" aria-label="SSD1306 OLED Display Preview">
+                                    <div class="oled-line oled-title">WIFINEXUS</div>
+                                    <div id="oledWifiLine" class="oled-line">WIFI: CONNECTED</div>
+                                    <div id="oledServerLine" class="oled-line">SERVER: ONLINE</div>
+                                    <div id="oledStatusLine" class="oled-line oled-status">STATUS: SAFE</div>
+                                </div>
+                                <div class="led-column">
+                                    <div class="led-box">
+                                        <span id="espGreenLed" class="led led-green on"></span>
+                                        <div>
+                                            <strong>GREEN LED (GPIO 18)</strong>
+                                            <div id="espGreenState" class="muted-text">ON &ndash; System Safe</div>
+                                        </div>
+                                    </div>
+                                    <div class="led-box">
+                                        <span id="espRedLed" class="led led-red"></span>
+                                        <div>
+                                            <strong>RED LED (GPIO 19)</strong>
+                                            <div id="espRedState" class="muted-text">OFF &ndash; No Active Alert</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="telemetry-grid">
+                                <div><span class="mini-label">TCP SERVER PORT</span><div id="espPortVal" class="mini-value">5000</div></div>
+                                <div><span class="mini-label">ESP32 IP</span><div id="espIpVal" class="mini-value">10.44.22.225</div></div>
+                                <div><span class="mini-label">LAST HEARTBEAT</span><div id="espHbVal" class="mini-value">PING / PONG OK</div></div>
+                                <div><span class="mini-label">LAST COMMAND</span><div id="espCmdVal" class="mini-value">SAFE</div></div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Hardware Wiring &amp; Protocol Specification</h2>
+                                <span class="badge badge-cyan">ESP-IDF 6.1.1</span>
+                            </div>
+                            <div class="table-wrap">
+                                <table class="data-table compact">
+                                    <thead>
+                                        <tr><th>Component</th><th>ESP32 Pin</th><th>Behavior</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr><td>Green Status LED</td><td><code>GPIO 18</code></td><td>ON on <code>SAFE</code>, OFF on <code>ALERT</code></td></tr>
+                                        <tr><td>Red Alert LED</td><td><code>GPIO 19</code></td><td>ON on <code>ALERT</code>, OFF on <code>SAFE</code></td></tr>
+                                        <tr><td>SSD1306 OLED SDA</td><td><code>GPIO 21</code></td><td>I2C Data (address <code>0x3C</code>)</td></tr>
+                                        <tr><td>SSD1306 OLED SCL</td><td><code>GPIO 22</code></td><td>I2C Clock (128&times;64 status screen)</td></tr>
+                                        <tr><td>Buzzer</td><td><em>None</em></td><td>Removed &ndash; two LEDs + OLED only</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <h3 class="sub-heading">Recent ESP32 TCP Protocol Log</h3>
+                            <pre id="espEventsLog" class="code-console"></pre>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 7. DATABASE STATUS -->
+                <section id="page-database" class="page">
+                    <div class="kpi-grid">
+                        <div class="kpi-card accent-green">
+                            <div class="kpi-label">MYSQL ENGINE</div>
+                            <div id="dbStatusVal" class="kpi-value sm">DEMO SCHEMA</div>
+                        </div>
+                        <div class="kpi-card accent-cyan">
+                            <div class="kpi-label">DATABASE CATALOG</div>
+                            <div id="dbCatalogVal" class="kpi-value sm">wifinexus</div>
+                        </div>
+                        <div class="kpi-card accent-blue">
+                            <div class="kpi-label">SERVER VERSION</div>
+                            <div id="dbVersionVal" class="kpi-value sm">MySQL 8.4 (Local)</div>
+                        </div>
+                        <div class="kpi-card accent-amber">
+                            <div class="kpi-label">QUERY LATENCY</div>
+                            <div id="dbLatencyVal" class="kpi-value sm">&ndash;</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>MySQL Schema &amp; Table Overview</h2>
+                            <span class="badge badge-cyan">PreparedStatement Only</span>
+                        </div>
+                        <p class="muted-text">No database credentials or passwords are ever exposed to the browser frontend. JDBC credentials remain strictly in local <code>config.properties</code> or environment variables.</p>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Table / View</th>
+                                        <th>Purpose</th>
+                                        <th>Row Count</th>
+                                        <th>Security Notes</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dbTablesBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 8. APPLICATION INFO -->
+                <section id="page-about" class="page">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>About WIFINEXUS &ndash; AI-Powered Corporate Wi-Fi Security System</h2>
+                            <span class="badge badge-cyan">Full-Stack Java + IoT + Android</span>
+                        </div>
+                        <p class="muted-text">
+                            WIFINEXUS monitors corporate and lab Wi-Fi networks, validates connected devices against a MySQL registry, generates deduplicated security alerts, drives real-time ESP32 LED/OLED indicators over TCP port 5000, pairs securely with a native Android Hotspot Controller APK, and supports modular bidirectional AP access control (OpenWrt MAC filtering &amp; FreeRADIUS CoA).
+                        </p>
+
+                        <h3 class="sub-heading">Browser Demo Mode vs. Local Java / Hardware Stack</h3>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Capability</th>
+                                        <th>GitHub Pages (Browser Demo Mode)</th>
+                                        <th>Local Java Backend + MySQL + ESP32 + Android</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>Cybersecurity Dashboard UI (Desktop &amp; Mobile Chrome)</td>
+                                        <td><span class="badge badge-green">WORKS DIRECTLY</span></td>
+                                        <td><span class="badge badge-green">WORKS LIVE</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Interactive Device Authorization &amp; Alert Walkthrough</td>
+                                        <td><span class="badge badge-amber">DEMO SIMULATION</span></td>
+                                        <td><span class="badge badge-green">LIVE MYSQL PERSISTENCE</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Nmap Subnet Discovery &amp; ARP MAC Resolution</td>
+                                        <td><span class="badge badge-amber">SAMPLE DATA ONLY</span></td>
+                                        <td><span class="badge badge-green">REAL UBUNTU NMAP SCAN</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td>ESP32-WROOM-32 TCP Port 5000 LED / OLED Control</td>
+                                        <td><span class="badge badge-amber">VISUAL PREVIEW ONLY</span></td>
+                                        <td><span class="badge badge-green">REAL HARDWARE LEDS &amp; OLED</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Android Hotspot Controller APK (Samsung Galaxy A16 5G)</td>
+                                        <td><span class="badge badge-amber">REQUIRES PHONE APK</span></td>
+                                        <td><span class="badge badge-green">HMAC-SIGNED PAIRING &amp; ALERTS</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Real Wi-Fi Client Disconnection / Restoration</td>
+                                        <td><span class="badge badge-danger">NOT POSSIBLE IN BROWSER</span></td>
+                                        <td><span class="badge badge-cyan">OPENWRT / FREERADIUS AP REQUIRED</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>System Modules Included in Repository</h2>
+                        </div>
+                        <div class="module-grid">
+                            <div class="module-item"><strong>Java Swing SOC Desktop App</strong><span>9-module dark cybersecurity desktop dashboard + standalone <code>WIFINEXUS.jar</code></span></div>
+                            <div class="module-item"><strong>Java Networking &amp; Multithreading</strong><span>Multi-threaded TCP server (port 5000), background Nmap scanner, and local REST API (port 8085)</span></div>
+                            <div class="module-item"><strong>MySQL 8.4 + JDBC</strong><span>PBKDF2-SHA256 admin auth, PreparedStatements, non-destructive schema migration, and audit logs</span></div>
+                            <div class="module-item"><strong>ESP32-WROOM-32 (ESP-IDF 6.1.1)</strong><span>GPIO 18 Green LED, GPIO 19 Red LED, GPIO 21/22 SSD1306 OLED, heartbeat &amp; backoff reconnect</span></div>
+                            <div class="module-item"><strong>Android Hotspot Controller APK</strong><span>Native Java Android APK with Foreground Service, HMAC-SHA256 pairing, and honest capability reporting</span></div>
+                            <div class="module-item"><strong>Modular Access Control</strong><span><code>NetworkAccessController</code> adapters for OpenWrt MAC Filter, FreeRADIUS CoA, Android Companion, and Monitoring Only</span></div>
+                        </div>
+                    </div>
+                </section>
+
+            </main>
+        </div>
+    </div>
+
+    <!-- Connect Local Backend Modal -->
+    <div id="connectModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
+        <div class="modal-card">
+            <div class="card-header">
+                <h2 id="connectModalTitle">Connect Local WIFINEXUS Java Backend</h2>
+                <button class="icon-btn" data-close-modal="connectModal">&times;</button>
+            </div>
+            <p class="muted-text">
+                Run <code>java -jar WIFINEXUS.jar</code> on your Ubuntu laptop to start the local REST API on port <code>8085</code>, then connect below. No credentials are stored in source code.
+            </p>
+            <div class="form-group">
+                <label for="backendUrlInput">Backend API Base URL</label>
+                <input id="backendUrlInput" type="url" class="input-control" value="http://127.0.0.1:8085" placeholder="http://127.0.0.1:8085">
+            </div>
+            <div class="form-group">
+                <label for="backendTokenInput">Optional API Token (<code>web.api.token</code>, stored in session only)</label>
+                <input id="backendTokenInput" type="password" class="input-control" placeholder="Leave blank if loopback default">
+            </div>
+            <div id="connectModalFeedback" class="form-feedback"></div>
+            <div class="btn-row end">
+                <button id="switchDemoBtn" class="btn btn-secondary">Use Demo Mode</button>
+                <button id="testConnectBtn" class="btn btn-primary">Connect &amp; Sync</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Demo Device Modal -->
+    <div id="addDeviceModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="addDeviceModalTitle">
+        <div class="modal-card">
+            <div class="card-header">
+                <h2 id="addDeviceModalTitle">Register Device (Demo Preview)</h2>
+                <button class="icon-btn" data-close-modal="addDeviceModal">&times;</button>
+            </div>
+            <div class="form-group">
+                <label for="newDevId">Device ID</label>
+                <input id="newDevId" type="text" class="input-control" placeholder="e.g. DEV009">
+            </div>
+            <div class="form-group">
+                <label for="newDevName">Device Name</label>
+                <input id="newDevName" type="text" class="input-control" placeholder="e.g. Guest Laptop">
+            </div>
+            <div class="form-group">
+                <label for="newDevIp">IPv4 Address</label>
+                <input id="newDevIp" type="text" class="input-control" placeholder="e.g. 10.44.22.180">
+            </div>
+            <div class="form-group">
+                <label for="newDevMac">MAC Address (optional)</label>
+                <input id="newDevMac" type="text" class="input-control" placeholder="AA:BB:CC:DD:EE:FF">
+            </div>
+            <div class="form-group">
+                <label for="newDevType">Device Type</label>
+                <select id="newDevType" class="input-control">
+                    <option value="Laptop">Laptop</option>
+                    <option value="Mobile">Mobile</option>
+                    <option value="ESP32">ESP32</option>
+                    <option value="IoT">IoT</option>
+                    <option value="Other">Other</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="newDevStatus">Authorization Status</label>
+                <select id="newDevStatus" class="input-control">
+                    <option value="AUTHORIZED">AUTHORIZED</option>
+                    <option value="UNAUTHORIZED">UNAUTHORIZED</option>
+                </select>
+            </div>
+            <div id="addDeviceFeedback" class="form-feedback"></div>
+            <div class="btn-row end">
+                <button class="btn btn-secondary" data-close-modal="addDeviceModal">Cancel</button>
+                <button id="saveDemoDeviceBtn" class="btn btn-primary">Add Device</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="alert"></div>
+
+    <script src="./app.js"></script>
+</body>
+</html>

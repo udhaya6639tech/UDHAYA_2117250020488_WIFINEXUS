@@ -1,0 +1,33 @@
+#ifndef WIFINEXUS_CONFIG_H
+#define WIFINEXUS_CONFIG_H
+
+#include "driver/gpio.h"
+
+/* ============================================================================
+ * WIFINEXUS ESP32 Local Configuration Template
+ * Copy this file to main/wifinexus_config.h and enter your local hotspot
+ * credentials and Java server IP before running: idf.py build flash monitor
+ * Do NOT commit main/wifinexus_config.h to version control.
+ * ============================================================================ */
+
+#define WIFI_SSID               "YOUR_MOBILE_HOTSPOT_SSID"
+#define WIFI_PASSWORD           "YOUR_MOBILE_HOTSPOT_PASSWORD"
+
+/* IP address of the Ubuntu laptop running WIFINEXUS on the mobile hotspot */
+#define SERVER_IP               "10.44.22.131"
+#define SERVER_PORT             5000
+
+/* Hardware GPIO connections (two LEDs + I2C OLED; no buzzer) */
+#define GREEN_LED               GPIO_NUM_18
+#define RED_LED                 GPIO_NUM_19
+#define OLED_SDA                GPIO_NUM_21
+#define OLED_SCL                GPIO_NUM_22
+#define OLED_ADDRESS            0x3C
+
+/* Timing & reconnect parameters */
+#define HEARTBEAT_INTERVAL_MS   5000
+#define HEARTBEAT_TIMEOUT_MS    15000
+#define RECONNECT_MIN_DELAY_MS  3000
+#define RECONNECT_MAX_DELAY_MS  10000
+
+#endif /* WIFINEXUS_CONFIG_H */

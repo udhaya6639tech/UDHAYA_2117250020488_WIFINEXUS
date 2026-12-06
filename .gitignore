@@ -1,0 +1,35 @@
+# Local credentials, secrets, and environment files (NEVER commit)
+config.properties
+**/config.properties
+.env
+.env.*
+*.env
+wifinexus_config.h
+**/wifinexus_config.h
+
+# Signing keys & private certificates (NEVER commit)
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.crt
+
+# Build outputs, caches, and generated artifacts
+bin/
+dist/
+build/
+build_jar_tmp/
+deliverables/
+android-companion/build/
+*.class
+*.apk
+*.log
+logs/
+*.jar
+!lib/mysql-connector-j-26.10.0.jar
+
+# OS / IDE temporary files
+.DS_Store
+*~
+*.save

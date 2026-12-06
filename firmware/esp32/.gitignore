@@ -1,0 +1,4 @@
+build/
+main/wifinexus_config.h
+sdkconfig.old
+*.save

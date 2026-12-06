@@ -1,0 +1,76 @@
+# WIFINEXUS Configuration Template
+# Copy this file to config.properties (next to WIFINEXUS.jar or in project root)
+# and fill in your local MySQL credentials.
+# Never commit real passwords to version control.
+# Environment variables override these values:
+#   WIFINEXUS_DB_URL, WIFINEXUS_DB_USER, WIFINEXUS_DB_PASSWORD
+#   WIFINEXUS_TCP_PORT, WIFINEXUS_SCAN_SUBNET, WIFINEXUS_NMAP_PATH
+#   WIFINEXUS_AP_MODE, WIFINEXUS_AP_ROUTER_URL, WIFINEXUS_AP_PASSWORD
+#   WIFINEXUS_RADIUS_DB_PASSWORD, WIFINEXUS_RADIUS_COA_SECRET
+
+db.url=jdbc:mysql://localhost:3306/wifinexus?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=15000
+db.user=wifinexus_user
+db.password=CHANGE_ME_LOCAL_PASSWORD
+
+# TCP server port for ESP32 communication
+tcp.port=5000
+tcp.heartbeat.timeout.ms=15000
+
+# Network scanning settings
+network.scan.subnet=auto
+network.gateway.ip=auto
+network.nmap.path=/usr/bin/nmap
+network.scan.timeout.seconds=45
+network.auto.scan.enabled=false
+network.auto.scan.interval.seconds=30
+
+# ============================================================================
+# Bidirectional Wi-Fi Access Point Enforcement Configuration
+# ============================================================================
+# Modes:
+#   auto              - Uses paired Android companion / router / RADIUS if configured; else monitoring-only
+#   android_companion - Paired WIFINEXUS Android Hotspot Controller APK on Samsung Galaxy A16 5G
+#   samsung_hotspot   - Explicit monitoring-only mode for Samsung Galaxy mobile hotspot
+#   monitoring_only   - Monitoring-only mode (no external AP enforcement)
+#   router_mac_filter - Real MAC filtering + client deauth on OpenWrt / Linux hostapd AP
+#   radius            - Real WPA2-Enterprise FreeRADIUS (radcheck + RFC 5176 CoA Disconnect)
+ap.mode=auto
+ap.name=Samsung Galaxy A16 5G Mobile Hotspot
+ap.ssid=UV
+
+# Android Hotspot Controller Companion APK (Samsung Galaxy A16 5G)
+# Set host to "auto" to use the detected hotspot gateway IP (e.g. 10.44.22.34)
+ap.android.host=auto
+ap.android.port=8765
+# Set pairing token via Dashboard pairing dialog or env WIFINEXUS_ANDROID_TOKEN
+ap.android.token=
+ap.android.timeout.seconds=8
+
+# Router MAC Filter Adapter (OpenWrt / hostapd)
+# Transport: ubus_http | ssh
+ap.router.transport=ubus_http
+ap.router.host=
+ap.router.port=80
+ap.router.url=
+ap.router.username=root
+ap.router.password=
+ap.router.ssh.key=
+ap.router.wireless.iface=wlan0
+ap.router.uci.section=default_radio0
+ap.router.timeout.seconds=8
+
+# WPA2-Enterprise / FreeRADIUS + CoA Adapter
+ap.radius.db.url=
+ap.radius.db.user=
+ap.radius.db.password=
+ap.radius.nas.ip=
+ap.radius.coa.port=3799
+ap.radius.coa.secret=
+ap.radius.radclient.path=/usr/bin/radclient
+
+# Local Web Dashboard REST API (used by web/ frontend when connected locally)
+web.api.enabled=true
+web.api.host=127.0.0.1
+web.api.port=8085
+# Optional write-protection token (or set WIFINEXUS_WEB_API_TOKEN env var)
+web.api.token=
