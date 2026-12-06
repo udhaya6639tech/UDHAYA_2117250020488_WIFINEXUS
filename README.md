@@ -1,9 +1,8 @@
 # WIFINEXUS – AI-Powered Corporate Wi-Fi Security System
 
-**Live Web Dashboard (GitHub Pages):** [https://udhaya6639tech.github.io/WIFINEXUS/](https://udhaya6639tech.github.io/WIFINEXUS/)  
 **GitHub Repository:** [https://github.com/udhaya6639tech/WIFINEXUS](https://github.com/udhaya6639tech/WIFINEXUS)
 
-A desktop, IoT, Android, and browser cybersecurity monitoring and alert system built with **Java Swing**, **MySQL 8.4**, **Nmap**, **ESP32-WROOM-32 (ESP-IDF 6.1.1)**, and **Android**.
+A desktop, IoT, and Android corporate Wi-Fi cybersecurity monitoring and alert system built with **Java Swing**, **MySQL 8.4**, **Nmap**, **ESP32-WROOM-32 (ESP-IDF 6.1.1)**, and **Android**.
 
 ---
 
@@ -204,38 +203,11 @@ java -jar WIFINEXUS.jar
 
 ---
 
-## 10. Live Web Application, Docker Cloud Backend & Laptop Bridge
+## 10. Local Operation & Optional Local Web Dashboard
 
-The repository includes a live-only, responsive dark-cybersecurity web frontend under `web/` (`web/index.html`, `web/style.css`, `web/app.js`, `web/backend-config.json`) deployed automatically via `.github/workflows/deploy.yml` to:
+Cloud deployment (Render, TiDB Cloud, and GitHub Pages) has been terminated. WIFINEXUS runs locally using:
 
-- **Permanent Frontend URL (GitHub Pages):** https://udhaya6639tech.github.io/WIFINEXUS/
-
-### Architecture: Cloud Docker Backend + Persistent MySQL + Laptop Bridge Agent
-
-1. **GitHub Pages (`web/`)**: Serves the permanent HTTPS frontend with **no demo or simulated data**. Displays explicit `CONNECTED`, `DISCONNECTED`, and `BACKEND UNAVAILABLE` states, and authenticates administrators via PBKDF2-SHA256 against MySQL.
-2. **Dockerized Java 21 REST Backend (`Dockerfile`, `docker-compose.yml`, `railway.json`, `render.yaml`)**: Runs `com.wifinexus.Main --api-only` with `WIFINEXUS_CLOUD_MODE=true`, connected to a persistent external MySQL database via environment variables (`WIFINEXUS_DB_URL`, `WIFINEXUS_DB_USER`, `WIFINEXUS_DB_PASSWORD`, or Railway's `MYSQL*` variables) with health check `GET /api/health`.
-3. **Secure Laptop-Side Bridge Agent (`start-laptop-bridge.sh` / `--bridge`)**: Because a cloud server cannot directly reach an ESP32 or scan a private mobile hotspot subnet (`10.44.22.0/24`), the Ubuntu laptop runs an outbound HTTPS bridge authenticated with `X-WIFINEXUS-BRIDGE-TOKEN`. It hosts local TCP port `5000` for the physical ESP32-WROOM-32, executes live Ubuntu Nmap scans when requested from the web dashboard, and pushes real telemetry back to the cloud backend.
-
-### Local Docker Compose Test
-```bash
-cp .env.docker.example .env
-# Edit .env with strong passwords and random WIFINEXUS_BRIDGE_TOKEN
-docker compose up --build
-```
-
-### Start the Laptop Bridge Agent (for Physical ESP32 + Hotspot Nmap)
-```bash
-export WIFINEXUS_CLOUD_URL="https://<your-deployed-backend-domain>"
-export WIFINEXUS_BRIDGE_TOKEN="<same-token-configured-in-cloud>"
-./start-laptop-bridge.sh
-```
-
-### Update the Live Website After Future Changes
-```bash
-cd /home/udhayavasu/eclipse-workspace/WIFINEXUS
-git add web/ README.md
-git commit -m "Update WIFINEXUS web dashboard"
-git push origin main
-```
-GitHub Actions (`.github/workflows/deploy.yml`) automatically redeploys `web/` to GitHub Pages within ~1 minute.
+1. **Java Swing Desktop Application (`WIFINEXUS.jar` or `com.wifinexus.Main` in Eclipse)** connected to local **MySQL 8.4**, **Nmap**, **ESP32-WROOM-32 (TCP port 5000)**, and the **Android Hotspot Controller APK**.
+2. **Optional Local Web UI (`web/`)**: Can be opened locally against the built-in local Java REST API (`http://127.0.0.1:8085`) when `WIFINEXUS.jar` is running on your Ubuntu laptop.
+3. **Optional Local Docker Compose (`docker-compose.yml`)**: Preserved for local containerized testing with local `.env` (never commit `.env` or `config.properties`).
 
