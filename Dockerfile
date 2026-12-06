@@ -19,7 +19,7 @@ RUN mkdir -p bin \
     && jar cfe WIFINEXUS.jar com.wifinexus.Main -C bin .
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
-RUN apk add --no-cache curl \
+RUN apk add --no-cache curl ca-certificates \
     && addgroup -S wifinexus \
     && adduser -S -G wifinexus wifinexus
 

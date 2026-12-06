@@ -344,6 +344,9 @@ public final class WifinexusWebApiServer {
         }
         try {
             DatabaseConnection.DatabaseHealth db = DatabaseConnection.testConnection();
+            if (db.connected) {
+                DatabaseConnection.ensureSchemaReady();
+            }
             boolean hasAdmin = db.connected && AdminManager.hasAnyAdmin();
             boolean cloud = AppConfig.isCloudMode();
             boolean bridgeOnline = BridgeRelayState.isBridgeOnline();

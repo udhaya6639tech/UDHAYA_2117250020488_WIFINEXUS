@@ -98,7 +98,7 @@ public class DatabaseConnection {
                         created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
                         PRIMARY KEY (admin_id),
                         UNIQUE KEY uq_admins_username (username)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
 
                 st.executeUpdate("""
@@ -114,7 +114,7 @@ public class DatabaseConnection {
                         updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                         last_seen TIMESTAMP NULL DEFAULT NULL,
                         PRIMARY KEY (device_id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
 
                 st.executeUpdate("""
@@ -128,7 +128,7 @@ public class DatabaseConnection {
                         resolved_at TIMESTAMP NULL DEFAULT NULL,
                         resolved_by VARCHAR(50) DEFAULT NULL,
                         PRIMARY KEY (alert_id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
 
                 st.executeUpdate("""
@@ -139,7 +139,7 @@ public class DatabaseConnection {
                         description VARCHAR(255) DEFAULT NULL,
                         event_time TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
                         PRIMARY KEY (log_id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
 
                 st.executeUpdate("""
@@ -150,7 +150,7 @@ public class DatabaseConnection {
                         email VARCHAR(150) DEFAULT NULL,
                         access_level VARCHAR(30) DEFAULT NULL,
                         PRIMARY KEY (employee_id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
             }
 
@@ -215,7 +215,7 @@ public class DatabaseConnection {
                         notes VARCHAR(255) DEFAULT NULL,
                         updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                         PRIMARY KEY (ap_id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
 
                 st.executeUpdate("""
@@ -234,7 +234,7 @@ public class DatabaseConnection {
                         PRIMARY KEY (audit_id),
                         INDEX idx_enforcement_device (device_ip, event_time),
                         INDEX idx_enforcement_status (enforcement_status)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
             }
 
