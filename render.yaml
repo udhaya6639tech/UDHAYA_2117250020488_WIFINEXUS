@@ -1,0 +1,36 @@
+# Render Blueprint for WIFINEXUS Java 21 REST Backend (Docker)
+# Connect repository udhaya6639tech/UDHAYA_2117250020488_Wifinexus on https://dashboard.render.com -> New -> Blueprint
+# Set the sync: false secret env vars (TiDB Cloud MySQL URL/user/password) in Render Dashboard.
+services:
+  - type: web
+    name: wifinexus-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: WIFINEXUS_CLOUD_MODE
+        value: "true"
+      - key: WIFINEXUS_WEB_API_ENABLED
+        value: "true"
+      - key: WIFINEXUS_SOC_WEB_ENABLED
+        value: "false"
+      - key: WIFINEXUS_WEB_API_HOST
+        value: "0.0.0.0"
+      - key: WIFINEXUS_WEB_API_ALLOWED_ORIGINS
+        value: "https://udhaya6639tech.github.io,http://127.0.0.1,http://localhost"
+      - key: WIFINEXUS_AP_MODE
+        value: "monitoring_only"
+      - key: WIFINEXUS_AP_NAME
+        value: "Samsung Galaxy A16 5G Mobile Hotspot"
+      - key: WIFINEXUS_AP_SSID
+        value: "UV"
+      - key: WIFINEXUS_DB_URL
+        sync: false
+      - key: WIFINEXUS_DB_USER
+        sync: false
+      - key: WIFINEXUS_DB_PASSWORD
+        sync: false
+      - key: WIFINEXUS_BRIDGE_TOKEN
+        generateValue: true
