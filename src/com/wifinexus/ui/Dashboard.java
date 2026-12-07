@@ -17,6 +17,8 @@ import com.wifinexus.database.EnforcementAuditDAO;
 import com.wifinexus.database.SecurityAlertLogger;
 import com.wifinexus.database.SecurityAlertManager;
 import com.wifinexus.database.ServerSecurityMonitor;
+import com.wifinexus.intelligence.NetworkSafetyCalculator;
+import com.wifinexus.intelligence.NetworkSecurityMonitor;
 import com.wifinexus.network.NetworkDeviceScanner;
 import com.wifinexus.network.WifinexusTcpServer;
 
@@ -104,6 +106,13 @@ public class Dashboard extends JFrame {
     private JLabel alertValue;
     private JLabel connectionValue;
     private JLabel databaseValue;
+    private JLabel safetyPercentValue;
+    private JLabel riskPercentValue;
+    private JLabel riskClassValue;
+    private JLabel safetyTrendValue;
+
+    // Dedicated Network Security Intelligence view
+    private NetworkIntelligencePanel intelligencePanel;
 
     // Table Models
     private DefaultTableModel overviewLogModel;
@@ -160,6 +169,7 @@ public class Dashboard extends JFrame {
     private final AtomicBoolean overviewRefreshBusy = new AtomicBoolean(false);
     private final Runnable tcpStatusListener;
     private final Consumer<AppLogger.LogEntry> appLogListener;
+    private final Consumer<NetworkSecurityMonitor.IntelligenceSnapshot> intelligenceListener;
     private boolean loggingOut = false;
 
     public Dashboard(boolean isAdmin) {
@@ -191,12 +201,17 @@ public class Dashboard extends JFrame {
         appLogListener = entry -> SwingUtilities.invokeLater(this::refreshApplicationLogsView);
         AppLogger.addListener(appLogListener);
 
+        intelligenceListener = snap -> SwingUtilities.invokeLater(() -> applyIntelligenceToOverview(snap));
+        NetworkSecurityMonitor.addListener(intelligenceListener);
+        NetworkSecurityMonitor.start();
+
         // Clean shutdown when closing Dashboard window
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
                 cleanupUiResources();
                 if (!loggingOut) {
+                    NetworkSecurityMonitor.stop();
                     NetworkDeviceScanner.stopAutoScan();
                     WifinexusTcpServer.stopServer();
                     System.exit(0);
@@ -210,6 +225,12 @@ public class Dashboard extends JFrame {
         refreshTcpAndEsp32Indicators();
         refreshNetworkContextLabels();
         refreshApplicationLogsView();
+        NetworkSecurityMonitor.IntelligenceSnapshot cachedSnap = NetworkSecurityMonitor.getLatestSnapshot();
+        if (cachedSnap != null) {
+            applyIntelligenceToOverview(cachedSnap);
+        } else {
+            NetworkSecurityMonitor.requestAsyncRefresh("Dashboard startup");
+        }
 
         // Auto-refresh every 5 seconds off-EDT
         refreshTimer = new Timer(5000, e -> {
@@ -226,6 +247,10 @@ public class Dashboard extends JFrame {
         }
         WifinexusTcpServer.removeStatusListener(tcpStatusListener);
         AppLogger.removeListener(appLogListener);
+        NetworkSecurityMonitor.removeListener(intelligenceListener);
+        if (intelligencePanel != null) {
+            intelligencePanel.cleanup();
+        }
     }
 
     // =========================================================================
@@ -258,6 +283,7 @@ public class Dashboard extends JFrame {
         sidebar.add(Box.createVerticalStrut(26));
 
         addNavButton(sidebar, "OVERVIEW", "overview");
+        addNavButton(sidebar, "RISK INTELLIGENCE", "intelligence");
         addNavButton(sidebar, "WI-FI DEVICES", "devices");
         addNavButton(sidebar, "NETWORK MONITOR", "network");
         addNavButton(sidebar, "SECURITY ALERTS", "alerts");
@@ -370,6 +396,8 @@ public class Dashboard extends JFrame {
 
         content.setBackground(BACKGROUND);
         content.add(createOverviewPage(), "overview");
+        intelligencePanel = new NetworkIntelligencePanel(isAdmin);
+        content.add(intelligencePanel, "intelligence");
         content.add(createDevicesPage(), "devices");
         content.add(createNetworkMonitorPage(), "network");
         content.add(createAlertsPage(), "alerts");
@@ -391,18 +419,28 @@ public class Dashboard extends JFrame {
         JPanel page = new JPanel(new BorderLayout(14, 16));
         page.setBackground(BACKGROUND);
 
-        JPanel cards = new JPanel(new GridLayout(1, 4, 14, 14));
-        cards.setBackground(BACKGROUND);
+        JPanel kpiStack = new JPanel(new GridLayout(2, 4, 14, 12));
+        kpiStack.setBackground(BACKGROUND);
 
         onlineValue = createValueLabel("0");
         alertValue = createValueLabel("0");
         connectionValue = createValueLabel("0");
         databaseValue = createValueLabel("CHECKING");
 
-        cards.add(createCard("ONLINE DEVICES", onlineValue, CYAN));
-        cards.add(createCard("OPEN SECURITY ALERTS", alertValue, RED));
-        cards.add(createCard("SERVER CONNECTIONS", connectionValue, BLUE));
-        cards.add(createCard("DATABASE STATUS", databaseValue, GREEN));
+        safetyPercentValue = createValueLabel("CALC...");
+        riskPercentValue = createValueLabel("CALC...");
+        riskClassValue = createValueLabel("CHECKING");
+        safetyTrendValue = createValueLabel("LOADING");
+
+        kpiStack.add(createCard("NETWORK SAFETY %", safetyPercentValue, GREEN));
+        kpiStack.add(createCard("NETWORK RISK %", riskPercentValue, RED));
+        kpiStack.add(createCard("SECURITY LEVEL", riskClassValue, CYAN));
+        kpiStack.add(createCard("SAFETY TREND", safetyTrendValue, AMBER));
+
+        kpiStack.add(createCard("ONLINE DEVICES", onlineValue, CYAN));
+        kpiStack.add(createCard("OPEN SECURITY ALERTS", alertValue, RED));
+        kpiStack.add(createCard("SERVER CONNECTIONS", connectionValue, BLUE));
+        kpiStack.add(createCard("DATABASE STATUS", databaseValue, GREEN));
 
         JPanel activity = createTablePanel("RECENT TCP SERVER & SECURITY ACTIVITY");
 
@@ -413,6 +451,9 @@ public class Dashboard extends JFrame {
         JPanel quickBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 4));
         quickBar.setBackground(PANEL);
 
+        JButton openIntelBtn = createStyledButton("OPEN RISK INTELLIGENCE", new Color(46, 138, 110), Color.WHITE);
+        openIntelBtn.addActionListener(e -> showPage("intelligence"));
+
         JButton quickScanBtn = createStyledButton("SCAN NETWORK NOW", new Color(0, 145, 175), Color.WHITE);
         quickScanBtn.addActionListener(e -> {
             showPage("network");
@@ -420,15 +461,19 @@ public class Dashboard extends JFrame {
         });
 
         JButton refreshBtn = createStyledButton("REFRESH OVERVIEW", PANEL_ALT, WHITE);
-        refreshBtn.addActionListener(e -> loadOverviewAndLogsAsync());
+        refreshBtn.addActionListener(e -> {
+            loadOverviewAndLogsAsync();
+            NetworkSecurityMonitor.requestAsyncRefresh("Overview Refresh Button");
+        });
 
+        quickBar.add(openIntelBtn);
         quickBar.add(quickScanBtn);
         quickBar.add(refreshBtn);
 
         activity.add(createStyledScrollPane(table), BorderLayout.CENTER);
         activity.add(quickBar, BorderLayout.SOUTH);
 
-        page.add(cards, BorderLayout.NORTH);
+        page.add(kpiStack, BorderLayout.NORTH);
         page.add(activity, BorderLayout.CENTER);
         return page;
     }
@@ -1105,6 +1150,11 @@ public class Dashboard extends JFrame {
 
         switch (page) {
             case "overview" -> loadOverviewAndLogsAsync();
+            case "intelligence" -> {
+                if (intelligencePanel != null) {
+                    intelligencePanel.refreshNowAsync(false);
+                }
+            }
             case "devices" -> {
                 refreshAccessPointBanner();
                 loadDevicesAsync();
@@ -1127,6 +1177,39 @@ public class Dashboard extends JFrame {
     // =========================================================================
     // ASYNC DATA LOADERS (NEVER BLOCK SWING EDT)
     // =========================================================================
+
+    private void applyIntelligenceToOverview(NetworkSecurityMonitor.IntelligenceSnapshot snap) {
+        if (snap == null || snap.safetyReport == null || safetyPercentValue == null) {
+            return;
+        }
+        NetworkSafetyCalculator.SafetyReport s = snap.safetyReport;
+        if (!s.dataAvailable) {
+            safetyPercentValue.setText("NO DATA");
+            safetyPercentValue.setForeground(AMBER);
+            riskPercentValue.setText("NO DATA");
+            riskPercentValue.setForeground(AMBER);
+            riskClassValue.setText("INSUFFICIENT");
+            riskClassValue.setForeground(AMBER);
+            safetyTrendValue.setText("OFFLINE");
+            safetyTrendValue.setForeground(AMBER);
+            return;
+        }
+        safetyPercentValue.setText(s.formattedSafety());
+        safetyPercentValue.setForeground(s.safetyPercentage >= 80.0 ? GREEN : (s.safetyPercentage >= 60.0 ? CYAN : (s.safetyPercentage >= 40.0 ? AMBER : RED)));
+
+        riskPercentValue.setText(s.formattedRisk());
+        riskPercentValue.setForeground(s.riskPercentage <= 20.0 ? GREEN : (s.riskPercentage <= 40.0 ? CYAN : (s.riskPercentage <= 60.0 ? AMBER : RED)));
+
+        riskClassValue.setText(s.classification);
+        riskClassValue.setForeground("SAFE".equals(s.classification) ? GREEN
+                : ("LOW".equals(s.classification) ? CYAN
+                : ("MEDIUM".equals(s.classification) ? AMBER : RED)));
+
+        String arrow = "IMPROVING".equals(s.trend) ? "▲ " : ("DEGRADING".equals(s.trend) ? "▼ " : "▬ ");
+        safetyTrendValue.setText(arrow + s.trend);
+        safetyTrendValue.setForeground("IMPROVING".equals(s.trend) ? GREEN
+                : ("DEGRADING".equals(s.trend) ? RED : CYAN));
+    }
 
     private void loadOverviewAndLogsAsync() {
         if (!overviewRefreshBusy.compareAndSet(false, true)) {
@@ -1312,6 +1395,11 @@ public class Dashboard extends JFrame {
                     addDbRow("admins (view: admin_users)", "Administrator accounts (PBKDF2 hashed)", counts.get("admins"));
                     addDbRow("server_security_logs (view: connection_logs)", "TCP server connection audit logs", counts.get("server_security_logs"));
                     addDbRow("employees", "Corporate employee directory", counts.get("employees"));
+                    addDbRow("network_risk_history", "Historical Network Safety % & Risk % evaluations", counts.get("network_risk_history"));
+                    addDbRow("device_risk_history", "Per-device risk & trust score history", counts.get("device_risk_history"));
+                    addDbRow("risk_contributors", "Weighted 6-indicator risk contribution breakdown", counts.get("risk_contributors"));
+                    addDbRow("security_recommendations", "Evidence-backed automated security recommendations", counts.get("security_recommendations"));
+                    addDbRow("risk_alert_history", "Configurable threshold risk escalation alerts", counts.get("risk_alert_history"));
 
                     if (showPopup) {
                         if (health.connected) {

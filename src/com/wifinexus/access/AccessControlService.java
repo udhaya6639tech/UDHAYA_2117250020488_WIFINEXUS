@@ -161,6 +161,7 @@ public final class AccessControlService {
 
         // 5. Sync ESP32 based on GLOBAL security state (NEVER send SAFE if other threats remain)
         evaluateAndSyncEsp32State("Authorized device " + enriched.deviceId);
+        com.wifinexus.intelligence.NetworkSecurityMonitor.requestAsyncRefresh("Authorized device " + enriched.deviceId);
 
         AppLogger.security("ACCESS", "AUTHORIZE " + enriched + " -> " + result.state + " (" + result.displayStatus + ")");
         return result;
@@ -252,6 +253,7 @@ public final class AccessControlService {
 
         // 5. Global ESP32 state -> ALERT (RED LED ON, GREEN LED OFF)
         evaluateAndSyncEsp32State("Marked device unauthorized: " + enriched.deviceId);
+        com.wifinexus.intelligence.NetworkSecurityMonitor.requestAsyncRefresh("Marked device unauthorized: " + enriched.deviceId);
 
         AppLogger.security("ACCESS", "MARK_UNAUTHORIZED " + enriched + " -> " + result.state + " (" + result.displayStatus + ")");
         return result;
@@ -335,6 +337,7 @@ public final class AccessControlService {
 
         // Ensure ESP32 turns RED LED ON
         evaluateAndSyncEsp32State("Unregistered device detected: " + ipAddress);
+        com.wifinexus.intelligence.NetworkSecurityMonitor.requestAsyncRefresh("Unregistered device detected: " + ipAddress);
         return result;
     }
 

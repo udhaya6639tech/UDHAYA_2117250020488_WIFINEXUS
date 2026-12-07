@@ -295,6 +295,7 @@ public class DatabaseConnection {
 
             // Non-destructive bidirectional Wi-Fi access enforcement columns on devices
             addColumnIfMissing(con, "devices", "mac_address", "VARCHAR(17) NULL DEFAULT NULL");
+            addColumnIfMissing(con, "devices", "employee_id", "VARCHAR(20) NULL DEFAULT NULL");
             addColumnIfMissing(con, "devices", "enforcement_mode", "VARCHAR(40) NOT NULL DEFAULT 'MONITORING_ONLY'");
             addColumnIfMissing(con, "devices", "enforcement_status", "VARCHAR(30) NOT NULL DEFAULT 'MONITORING_ONLY'");
             addColumnIfMissing(con, "devices", "enforcement_updated_at", "TIMESTAMP NULL DEFAULT NULL");
@@ -355,6 +356,9 @@ public class DatabaseConnection {
                 AppLogger.warn("DATABASE", "Could not create compatibility views: " + viewEx.getMessage());
             }
 
+            // Create non-destructive Network Security Intelligence & Risk Scoring tables
+            com.wifinexus.intelligence.NetworkSecurityHistory.ensureIntelligenceTablesReady(con);
+
             schemaInitialized.set(true);
             AppLogger.info("DATABASE", "MySQL schema verified successfully (database: wifinexus).");
         } catch (SQLException e) {
@@ -394,7 +398,12 @@ public class DatabaseConnection {
                 "access_point_config",
                 "admins",
                 "server_security_logs",
-                "employees"
+                "employees",
+                "network_risk_history",
+                "device_risk_history",
+                "risk_contributors",
+                "security_recommendations",
+                "risk_alert_history"
         };
         try (Connection con = getConnection()) {
             for (String table : tables) {
