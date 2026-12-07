@@ -358,6 +358,8 @@ public class DatabaseConnection {
 
             // Create non-destructive Network Security Intelligence & Risk Scoring tables
             com.wifinexus.intelligence.NetworkSecurityHistory.ensureIntelligenceTablesReady(con);
+            // Create non-destructive Hotspot Connected Device Monitoring tables
+            com.wifinexus.hotspot.DeviceConnectionHistoryDAO.ensureHotspotTablesReady(con);
 
             schemaInitialized.set(true);
             AppLogger.info("DATABASE", "MySQL schema verified successfully (database: wifinexus).");
@@ -403,7 +405,9 @@ public class DatabaseConnection {
                 "device_risk_history",
                 "risk_contributors",
                 "security_recommendations",
-                "risk_alert_history"
+                "risk_alert_history",
+                "hotspot_client_sessions",
+                "hotspot_connection_events"
         };
         try (Connection con = getConnection()) {
             for (String table : tables) {

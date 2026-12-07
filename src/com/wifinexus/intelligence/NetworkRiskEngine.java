@@ -283,7 +283,7 @@ public final class NetworkRiskEngine {
             );
         }
 
-        // Count unregistered hosts from latest Nmap scan (deduplicated against DB unauthorized IPs)
+        // Count unregistered hosts from latest Nmap scan & live authoritative hotspot unauthorized clients
         Set<String> unregisteredIps = new LinkedHashSet<>();
         NetworkDeviceScanner.ScanResult scan = NetworkDeviceScanner.getLastScanResult();
         if (scan != null && scan.detectedDevices != null) {
@@ -293,7 +293,11 @@ public final class NetworkRiskEngine {
                 }
             }
         }
-        int unregisteredDetectedCount = unregisteredIps.size();
+        int liveHotspotUnauth = com.wifinexus.hotspot.LiveConnectedDeviceManager.getLiveUnauthorizedCount();
+        for (String hIp : com.wifinexus.hotspot.LiveConnectedDeviceManager.getLiveUnauthorizedIps()) {
+            unregisteredIps.add(hIp);
+        }
+        int unregisteredDetectedCount = Math.max(unregisteredIps.size(), liveHotspotUnauth);
         int totalUnauthorizedEntities = unauthorizedDbCount + unregisteredDetectedCount;
 
         // Also check if zero devices and zero telemetry logs exist at all

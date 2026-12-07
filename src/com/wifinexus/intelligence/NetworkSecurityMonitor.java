@@ -57,7 +57,7 @@ public final class NetworkSecurityMonitor {
     }
 
     private static final AtomicBoolean running = new AtomicBoolean(false);
-    private static final AtomicBoolean evaluationInProgress = new AtomicBoolean(false);
+    private static final Object evaluationLock = new Object();
     private static final CopyOnWriteArrayList<Consumer<IntelligenceSnapshot>> listeners = new CopyOnWriteArrayList<>();
 
     private static volatile ScheduledExecutorService executor;
@@ -166,10 +166,7 @@ public final class NetworkSecurityMonitor {
      * @return the newly computed IntelligenceSnapshot
      */
     public static IntelligenceSnapshot evaluateNow(boolean forcePersistHistory, String triggerReason) {
-        if (!evaluationInProgress.compareAndSet(false, true)) {
-            return latestSnapshot;
-        }
-        try {
+        synchronized (evaluationLock) {
             // 1. Fetch previous persisted reading BEFORE calculating new score
             NetworkSecurityHistory.PreviousReading prevReading = NetworkSecurityHistory.getLatestReading();
             Double prevRisk = prevReading != null ? prevReading.riskPercentage : null;
@@ -238,8 +235,6 @@ public final class NetworkSecurityMonitor {
             }
 
             return snapshot;
-        } finally {
-            evaluationInProgress.set(false);
         }
     }
 

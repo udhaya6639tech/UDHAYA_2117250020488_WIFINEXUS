@@ -404,7 +404,7 @@ public class DeviceDAO {
     }
 
     public int countUnauthorizedDevices() throws SQLException {
-        String sql = "SELECT COUNT(*) FROM devices WHERE LOWER(authorization_status) IN ('blocked', 'unauthorized')";
+        String sql = "SELECT COUNT(*) FROM devices WHERE LOWER(authorization_status) IN ('blocked', 'unauthorized', 'suspended')";
         try (Connection con = DatabaseConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -413,18 +413,31 @@ public class DeviceDAO {
     }
 
     public static boolean isUnauthorizedStatus(String status) {
-        return status != null
-                && ("Blocked".equalsIgnoreCase(status.trim()) || "Unauthorized".equalsIgnoreCase(status.trim()));
+        if (status == null) return false;
+        String s = status.trim();
+        return "Blocked".equalsIgnoreCase(s)
+                || "Unauthorized".equalsIgnoreCase(s)
+                || "Suspended".equalsIgnoreCase(s);
     }
 
     public static String toDisplayAuthorization(String rawStatus) {
-        if (isUnauthorizedStatus(rawStatus)) {
+        if (rawStatus == null) {
+            return "UNVERIFIED";
+        }
+        String s = rawStatus.trim();
+        if ("Suspended".equalsIgnoreCase(s)) {
+            return "SUSPENDED";
+        }
+        if ("Blocked".equalsIgnoreCase(s)) {
+            return "BLOCKED";
+        }
+        if ("Unauthorized".equalsIgnoreCase(s)) {
             return "UNAUTHORIZED";
         }
-        if ("Authorized".equalsIgnoreCase(rawStatus)) {
+        if ("Authorized".equalsIgnoreCase(s)) {
             return "AUTHORIZED";
         }
-        return rawStatus != null ? rawStatus.toUpperCase() : "UNVERIFIED";
+        return s.toUpperCase();
     }
 
     private static DeviceRecord mapRecord(ResultSet rs) throws SQLException {
@@ -459,8 +472,14 @@ public class DeviceDAO {
             return "Authorized";
         }
         String trimmed = status.trim();
-        if ("Unauthorized".equalsIgnoreCase(trimmed) || "Blocked".equalsIgnoreCase(trimmed)) {
+        if ("Unauthorized".equalsIgnoreCase(trimmed)) {
             return "Unauthorized";
+        }
+        if ("Blocked".equalsIgnoreCase(trimmed)) {
+            return "Blocked";
+        }
+        if ("Suspended".equalsIgnoreCase(trimmed)) {
+            return "Suspended";
         }
         if ("Authorized".equalsIgnoreCase(trimmed)) {
             return "Authorized";
@@ -468,7 +487,8 @@ public class DeviceDAO {
         if ("Unverified".equalsIgnoreCase(trimmed)) {
             return "Unverified";
         }
-        throw new IllegalArgumentException("Authorization status must be 'Authorized' or 'Unauthorized'.");
+        throw new IllegalArgumentException(
+                "Authorization status must be 'Authorized', 'Unauthorized', 'Suspended', 'Blocked', or 'Unverified'.");
     }
 
     private static String truncate(String s, int maxLen) {

@@ -5,6 +5,7 @@ import com.wifinexus.config.AppConfig;
 import com.wifinexus.config.AppLogger;
 import com.wifinexus.database.AdminManager;
 import com.wifinexus.database.DatabaseConnection;
+import com.wifinexus.hotspot.LiveConnectedDeviceManager;
 import com.wifinexus.intelligence.NetworkSecurityMonitor;
 import com.wifinexus.network.NetworkDeviceScanner;
 import com.wifinexus.network.WifinexusBridgeAgent;
@@ -46,6 +47,7 @@ public class Main {
         // Register clean shutdown hook for TCP server, Web API, SOC Dashboard, bridge agent, and scanner threads
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             AppLogger.info("MAIN", "Shutdown signal received. Stopping WIFINEXUS services...");
+            LiveConnectedDeviceManager.stop();
             NetworkSecurityMonitor.stop();
             WifinexusBridgeAgent.stopAgent();
             NetworkDeviceScanner.stopAutoScan();
@@ -108,6 +110,7 @@ public class Main {
             WifinexusWebApiServer.startServer();
             SocDashboardServer.startServer();
             NetworkSecurityMonitor.start();
+            LiveConnectedDeviceManager.start();
             // Optionally bridge to cloud backend if configured in local config.properties / env
             if (!AppConfig.getBridgeCloudUrl().isBlank() && !AppConfig.getBridgeToken().isBlank()) {
                 WifinexusBridgeAgent.startAgent(AppConfig.getBridgeCloudUrl(), AppConfig.getBridgeToken(), false);

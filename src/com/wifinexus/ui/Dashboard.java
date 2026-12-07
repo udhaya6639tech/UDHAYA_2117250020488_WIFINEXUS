@@ -17,6 +17,7 @@ import com.wifinexus.database.EnforcementAuditDAO;
 import com.wifinexus.database.SecurityAlertLogger;
 import com.wifinexus.database.SecurityAlertManager;
 import com.wifinexus.database.ServerSecurityMonitor;
+import com.wifinexus.hotspot.LiveConnectedDeviceManager;
 import com.wifinexus.intelligence.NetworkSafetyCalculator;
 import com.wifinexus.intelligence.NetworkSecurityMonitor;
 import com.wifinexus.network.NetworkDeviceScanner;
@@ -111,8 +112,9 @@ public class Dashboard extends JFrame {
     private JLabel riskClassValue;
     private JLabel safetyTrendValue;
 
-    // Dedicated Network Security Intelligence view
+    // Dedicated Network Security Intelligence & Hotspot Monitoring views
     private NetworkIntelligencePanel intelligencePanel;
+    private HotspotDeviceMonitoringPanel hotspotPanel;
 
     // Table Models
     private DefaultTableModel overviewLogModel;
@@ -204,6 +206,7 @@ public class Dashboard extends JFrame {
         intelligenceListener = snap -> SwingUtilities.invokeLater(() -> applyIntelligenceToOverview(snap));
         NetworkSecurityMonitor.addListener(intelligenceListener);
         NetworkSecurityMonitor.start();
+        LiveConnectedDeviceManager.start();
 
         // Clean shutdown when closing Dashboard window
         addWindowListener(new WindowAdapter() {
@@ -211,6 +214,7 @@ public class Dashboard extends JFrame {
             public void windowClosed(WindowEvent e) {
                 cleanupUiResources();
                 if (!loggingOut) {
+                    LiveConnectedDeviceManager.stop();
                     NetworkSecurityMonitor.stop();
                     NetworkDeviceScanner.stopAutoScan();
                     WifinexusTcpServer.stopServer();
@@ -251,6 +255,9 @@ public class Dashboard extends JFrame {
         if (intelligencePanel != null) {
             intelligencePanel.cleanup();
         }
+        if (hotspotPanel != null) {
+            hotspotPanel.cleanup();
+        }
     }
 
     // =========================================================================
@@ -284,6 +291,7 @@ public class Dashboard extends JFrame {
 
         addNavButton(sidebar, "OVERVIEW", "overview");
         addNavButton(sidebar, "RISK INTELLIGENCE", "intelligence");
+        addNavButton(sidebar, "HOTSPOT CLIENTS", "hotspot");
         addNavButton(sidebar, "WI-FI DEVICES", "devices");
         addNavButton(sidebar, "NETWORK MONITOR", "network");
         addNavButton(sidebar, "SECURITY ALERTS", "alerts");
@@ -398,6 +406,12 @@ public class Dashboard extends JFrame {
         content.add(createOverviewPage(), "overview");
         intelligencePanel = new NetworkIntelligencePanel(isAdmin);
         content.add(intelligencePanel, "intelligence");
+        hotspotPanel = new HotspotDeviceMonitoringPanel(
+                isAdmin,
+                this::openAndroidPhonePairingDialog,
+                (ip, mac) -> openAddDeviceDialog(ip, mac)
+        );
+        content.add(hotspotPanel, "hotspot");
         content.add(createDevicesPage(), "devices");
         content.add(createNetworkMonitorPage(), "network");
         content.add(createAlertsPage(), "alerts");
@@ -1155,6 +1169,11 @@ public class Dashboard extends JFrame {
                     intelligencePanel.refreshNowAsync(false);
                 }
             }
+            case "hotspot" -> {
+                if (hotspotPanel != null) {
+                    hotspotPanel.refreshNowAsync();
+                }
+            }
             case "devices" -> {
                 refreshAccessPointBanner();
                 loadDevicesAsync();
@@ -1400,6 +1419,8 @@ public class Dashboard extends JFrame {
                     addDbRow("risk_contributors", "Weighted 6-indicator risk contribution breakdown", counts.get("risk_contributors"));
                     addDbRow("security_recommendations", "Evidence-backed automated security recommendations", counts.get("security_recommendations"));
                     addDbRow("risk_alert_history", "Configurable threshold risk escalation alerts", counts.get("risk_alert_history"));
+                    addDbRow("hotspot_client_sessions", "Hotspot client sessions (LIVE / OFFLINE / HISTORICAL / UNKNOWN)", counts.get("hotspot_client_sessions"));
+                    addDbRow("hotspot_connection_events", "Hotspot connection, disconnection & unauthorized attempt timeline", counts.get("hotspot_connection_events"));
 
                     if (showPopup) {
                         if (health.connected) {
@@ -1731,7 +1752,7 @@ public class Dashboard extends JFrame {
         JTextField ipField = new JTextField(prefillIp != null ? prefillIp : "");
         JComboBox<String> typeCombo = new JComboBox<>(new String[]{"ESP32", "Laptop", "Mobile", "Server", "IoT", "Other"});
         typeCombo.setEditable(true);
-        JComboBox<String> statusCombo = new JComboBox<>(new String[]{"Authorized", "Unauthorized"});
+        JComboBox<String> statusCombo = new JComboBox<>(new String[]{"Authorized", "Unauthorized", "Suspended", "Blocked"});
 
         JPanel form = new JPanel(new GridLayout(6, 2, 10, 10));
         form.setBackground(SIDEBAR);
@@ -1783,9 +1804,16 @@ public class Dashboard extends JFrame {
                     deviceDAO.addDevice(id, name, resolvedMac, ip, type, authStatus);
                     DeviceTarget target = new DeviceTarget(id, name, ip, resolvedMac, type);
                     if (DeviceDAO.isUnauthorizedStatus(authStatus)) {
-                        return AccessControlService.markDeviceUnauthorized(target, currentAdmin);
+                        EnforcementResult enf = AccessControlService.markDeviceUnauthorized(target, currentAdmin);
+                        if ("Suspended".equalsIgnoreCase(authStatus) || "Blocked".equalsIgnoreCase(authStatus)) {
+                            deviceDAO.updateAuthorizationStatus(id, authStatus);
+                        }
+                        LiveConnectedDeviceManager.requestAsyncPoll();
+                        return enf;
                     } else {
-                        return AccessControlService.authorizeDevice(target, currentAdmin);
+                        EnforcementResult enf = AccessControlService.authorizeDevice(target, currentAdmin);
+                        LiveConnectedDeviceManager.requestAsyncPoll();
+                        return enf;
                     }
                 } catch (Exception ex) {
                     error = ex.getMessage();
@@ -1828,10 +1856,18 @@ public class Dashboard extends JFrame {
         JTextField macField = new JTextField(existingMac);
         JTextField ipField = new JTextField(String.valueOf(deviceModel.getValueAt(row, 3)));
         JTextField typeField = new JTextField(String.valueOf(deviceModel.getValueAt(row, 4)));
-        JComboBox<String> authCombo = new JComboBox<>(new String[]{"Authorized", "Unauthorized"});
+        JComboBox<String> authCombo = new JComboBox<>(new String[]{"Authorized", "Unauthorized", "Suspended", "Blocked"});
 
         String currentAuth = String.valueOf(deviceModel.getValueAt(row, 5));
-        authCombo.setSelectedItem(DeviceDAO.isUnauthorizedStatus(currentAuth) ? "Unauthorized" : "Authorized");
+        if ("SUSPENDED".equalsIgnoreCase(currentAuth)) {
+            authCombo.setSelectedItem("Suspended");
+        } else if ("BLOCKED".equalsIgnoreCase(currentAuth)) {
+            authCombo.setSelectedItem("Blocked");
+        } else if (DeviceDAO.isUnauthorizedStatus(currentAuth)) {
+            authCombo.setSelectedItem("Unauthorized");
+        } else {
+            authCombo.setSelectedItem("Authorized");
+        }
 
         JPanel form = new JPanel(new GridLayout(6, 2, 10, 10));
         form.setBackground(SIDEBAR);
@@ -1878,9 +1914,16 @@ public class Dashboard extends JFrame {
                     deviceDAO.updateDevice(id, name, resolvedMac, ip, type, authStatus);
                     DeviceTarget target = new DeviceTarget(id, name, ip, resolvedMac, type);
                     if (DeviceDAO.isUnauthorizedStatus(authStatus)) {
-                        return AccessControlService.markDeviceUnauthorized(target, currentAdmin);
+                        EnforcementResult enf = AccessControlService.markDeviceUnauthorized(target, currentAdmin);
+                        if ("Suspended".equalsIgnoreCase(authStatus) || "Blocked".equalsIgnoreCase(authStatus)) {
+                            deviceDAO.updateAuthorizationStatus(id, authStatus);
+                        }
+                        LiveConnectedDeviceManager.requestAsyncPoll();
+                        return enf;
                     } else {
-                        return AccessControlService.authorizeDevice(target, currentAdmin);
+                        EnforcementResult enf = AccessControlService.authorizeDevice(target, currentAdmin);
+                        LiveConnectedDeviceManager.requestAsyncPoll();
+                        return enf;
                     }
                 } catch (Exception ex) {
                     error = ex.getMessage();
