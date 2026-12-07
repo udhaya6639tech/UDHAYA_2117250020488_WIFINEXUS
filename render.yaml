@@ -1,5 +1,5 @@
 # Render Blueprint for WIFINEXUS Java 21 REST Backend (Docker)
-# Connect repository udhaya6639tech/UDHAYA_2117250020488_Wifinexus on https://dashboard.render.com -> New -> Blueprint
+# Connect repository udhaya6639tech/UDHAYA_2117250020488_WIFINEXUS on https://dashboard.render.com -> New -> Blueprint
 # Set the sync: false secret env vars (TiDB Cloud MySQL URL/user/password) in Render Dashboard.
 services:
   - type: web

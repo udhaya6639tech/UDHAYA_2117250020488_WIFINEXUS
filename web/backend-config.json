@@ -2,5 +2,5 @@
   "apiBaseUrl": "https://wifinexus-backend.onrender.com",
   "deploymentMode": "RENDER_DOCKER_CLOUD",
   "database": "TiDB Cloud Serverless (External Persistent MySQL)",
-  "note": "Permanent HTTPS Render Docker backend for WIFINEXUS GitHub Pages frontend (UDHAYA_2117250020488_Wifinexus)."
+  "note": "Permanent HTTPS Render Docker backend for WIFINEXUS GitHub Pages frontend (UDHAYA_2117250020488_WIFINEXUS)."
 }
