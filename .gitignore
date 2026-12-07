@@ -28,6 +28,7 @@ android-companion/build/
 *.log
 logs/
 *.jar
+*.jar.staging
 !lib/mysql-connector-j-26.10.0.jar
 
 # OS / IDE temporary files

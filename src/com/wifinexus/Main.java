@@ -9,6 +9,7 @@ import com.wifinexus.network.NetworkDeviceScanner;
 import com.wifinexus.network.WifinexusBridgeAgent;
 import com.wifinexus.network.WifinexusTcpServer;
 import com.wifinexus.network.WifinexusWebApiServer;
+import com.wifinexus.soc.SocDashboardServer;
 import com.wifinexus.ui.AdminLogin;
 
 import javax.swing.ImageIcon;
@@ -41,11 +42,12 @@ public class Main {
         AppLogger.info("MAIN", "Starting WIFINEXUS Corporate Wi-Fi Security System" + modeLabel);
         AppLogger.info("MAIN", "Configuration source: " + AppConfig.getConfigSourceDescription());
 
-        // Register clean shutdown hook for TCP server, Web API, bridge agent, and scanner threads
+        // Register clean shutdown hook for TCP server, Web API, SOC Dashboard, bridge agent, and scanner threads
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             AppLogger.info("MAIN", "Shutdown signal received. Stopping WIFINEXUS services...");
             WifinexusBridgeAgent.stopAgent();
             NetworkDeviceScanner.stopAutoScan();
+            SocDashboardServer.stopServer();
             WifinexusWebApiServer.stopServer();
             WifinexusTcpServer.stopServer();
         }, "WIFINEXUS-SHUTDOWN"));
@@ -70,8 +72,9 @@ public class Main {
         }
 
         if (headlessMode) {
-            // Bind HTTP REST API port immediately so cloud PaaS health probes (Render/Railway) detect $PORT right away
+            // Bind HTTP REST API & Enterprise SOC SSR Dashboard immediately
             WifinexusWebApiServer.startServer();
+            SocDashboardServer.startServer();
             if (!AppConfig.isCloudMode()) {
                 WifinexusTcpServer.startServer();
             }
@@ -100,6 +103,7 @@ public class Main {
             AccessControlService.reloadController();
             WifinexusTcpServer.startServer();
             WifinexusWebApiServer.startServer();
+            SocDashboardServer.startServer();
             // Optionally bridge to cloud backend if configured in local config.properties / env
             if (!AppConfig.getBridgeCloudUrl().isBlank() && !AppConfig.getBridgeToken().isBlank()) {
                 WifinexusBridgeAgent.startAgent(AppConfig.getBridgeCloudUrl(), AppConfig.getBridgeToken(), false);

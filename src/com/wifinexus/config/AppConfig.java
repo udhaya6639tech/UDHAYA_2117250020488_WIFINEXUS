@@ -75,33 +75,19 @@ public final class AppConfig {
             }
         }
 
-        // Current working directory
+        // Next to running JAR or project root (parent of bin/) — independent of current working directory
+        Path codeDir = resolveProjectBaseDir();
+        if (codeDir != null) {
+            Path direct = codeDir.resolve("config.properties");
+            if (Files.isRegularFile(direct)) {
+                return direct;
+            }
+        }
+
+        // Current working directory fallback
         Path cwdConfig = Paths.get("config.properties");
         if (Files.isRegularFile(cwdConfig)) {
             return cwdConfig;
-        }
-
-        // Next to running JAR or classes root
-        try {
-            Path codeLocation = Paths.get(
-                    AppConfig.class.getProtectionDomain().getCodeSource().getLocation().toURI()
-            );
-            Path baseDir = Files.isRegularFile(codeLocation) ? codeLocation.getParent() : codeLocation;
-            if (baseDir != null) {
-                Path sibling = baseDir.resolve("config.properties");
-                if (Files.isRegularFile(sibling)) {
-                    return sibling;
-                }
-                Path parent = baseDir.getParent();
-                if (parent != null) {
-                    Path parentConfig = parent.resolve("config.properties");
-                    if (Files.isRegularFile(parentConfig)) {
-                        return parentConfig;
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-            // Fall through to user home check
         }
 
         // User home fallback
@@ -110,6 +96,33 @@ public final class AppConfig {
             return homeConfig;
         }
 
+        return null;
+    }
+
+    /**
+     * Resolves the authoritative WIFINEXUS directory from the running JAR or Eclipse bin/ folder
+     * so configuration loading never depends on the current working directory.
+     */
+    public static Path resolveProjectBaseDir() {
+        try {
+            Path codeLocation = Paths.get(
+                    AppConfig.class.getProtectionDomain().getCodeSource().getLocation().toURI()
+            );
+            Path baseDir = Files.isRegularFile(codeLocation) ? codeLocation.getParent() : codeLocation;
+            if (baseDir != null) {
+                if (Files.isRegularFile(baseDir.resolve("config.properties"))) {
+                    return baseDir.toAbsolutePath().normalize();
+                }
+                Path parent = baseDir.getParent();
+                if (parent != null && (Files.isRegularFile(parent.resolve("config.properties"))
+                        || "bin".equals(baseDir.getFileName() != null ? baseDir.getFileName().toString() : ""))) {
+                    return parent.toAbsolutePath().normalize();
+                }
+                return baseDir.toAbsolutePath().normalize();
+            }
+        } catch (Exception ignored) {
+            // Fall back cleanly
+        }
         return null;
     }
 
@@ -393,6 +406,23 @@ public final class AppConfig {
         return getSecret("admin.bootstrap.password", "WIFINEXUS_BOOTSTRAP_ADMIN_PASS");
     }
 
+    // Enterprise Pure-Java SSR SOC Dashboard settings (Zero JavaScript)
+    public static boolean isSocWebEnabled() {
+        return getBoolean("soc.web.enabled", "WIFINEXUS_SOC_WEB_ENABLED", true);
+    }
+
+    public static String getSocWebHost() {
+        return get("soc.web.host", "WIFINEXUS_SOC_WEB_HOST", "127.0.0.1");
+    }
+
+    public static int getSocWebPort() {
+        return getInt("soc.web.port", "WIFINEXUS_SOC_WEB_PORT", 8088);
+    }
+
+    public static int getSocRefreshSeconds() {
+        return Math.max(0, getInt("soc.refresh.seconds", "WIFINEXUS_SOC_REFRESH_SECONDS", 30));
+    }
+
     private static String getSecret(String key, String envVar) {
         load();
         if (envVar != null && !envVar.isBlank()) {
@@ -428,7 +458,10 @@ public final class AppConfig {
     public static synchronized void setAndSaveRuntimeProperty(String key, String value) {
         load();
         properties.setProperty(key, value);
-        Path target = loadedConfigPath != null ? loadedConfigPath : Paths.get("config.properties");
+        Path baseDir = resolveProjectBaseDir();
+        Path target = loadedConfigPath != null
+                ? loadedConfigPath
+                : (baseDir != null ? baseDir.resolve("config.properties") : Paths.get("config.properties"));
         try (OutputStream out = Files.newOutputStream(target)) {
             properties.store(out, "WIFINEXUS Runtime Configuration");
             loadedConfigPath = target.toAbsolutePath().normalize();

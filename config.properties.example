@@ -76,3 +76,9 @@ web.api.allowed.origins=https://udhaya6639tech.github.io,http://127.0.0.1,http:/
 web.api.session.ttl.minutes=480
 # Optional automation token (browser dashboard uses real PBKDF2 Admin Login sessions)
 web.api.token=
+
+# Enterprise Pure-Java SSR SOC Dashboard (HTML + CSS only, zero JavaScript)
+soc.web.enabled=true
+soc.web.host=127.0.0.1
+soc.web.port=8088
+soc.refresh.seconds=30
