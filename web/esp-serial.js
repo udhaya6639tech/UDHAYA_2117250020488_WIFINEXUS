@@ -74,7 +74,15 @@
                 throw new Error("Web Serial is not supported in this browser. Open this link in Google Chrome or Microsoft Edge.");
             }
             if (this.connected) return true;
-            const port = await navigator.serial.requestPort();
+            // Filter to real ESP32 USB-to-UART chips so Linux ttyS0..ttyS31 and Bluetooth devices don't clutter the picker
+            const espFilters = [
+                { usbVendorId: 0x10C4 }, // Silicon Labs CP2102 / CP2104
+                { usbVendorId: 0x1A86 }, // WCH CH340 / CH341 / CH9102
+                { usbVendorId: 0x0403 }, // FTDI FT232
+                { usbVendorId: 0x303A }, // Espressif native USB
+                { usbVendorId: 0x067B }  // Prolific PL2303
+            ];
+            const port = await navigator.serial.requestPort({ filters: espFilters });
             return await this.openPort(port);
         }
 
