@@ -1103,8 +1103,10 @@
             $("navHotspotBadge").className = "badge " + (hsUnauth > 0 ? "badge-danger" : (hsLive > 0 ? "badge-cyan" : "badge-muted"));
         } else {
             $("headerApPill").classList.add("hidden");
-            $("globalSecurityPill").textContent = connecting ? "● CONNECTING" : (unavailable ? "● BACKEND UNAVAILABLE" : "● DISCONNECTED");
-            $("globalSecurityPill").className = "status-pill " + (connecting ? "pill-demo" : "pill-alert");
+            $("globalSecurityPill").textContent = connected
+                ? "● SIGN IN REQUIRED"
+                : (connecting ? "● CONNECTING" : (unavailable ? "● BACKEND UNAVAILABLE" : "● DISCONNECTED"));
+            $("globalSecurityPill").className = "status-pill " + ((connected || connecting) ? "pill-demo" : "pill-alert");
             $("navAlertBadge").textContent = "-";
             $("navAlertBadge").className = "badge badge-muted";
             $("navRiskBadge").textContent = "-";
