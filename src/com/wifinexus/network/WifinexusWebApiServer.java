@@ -201,17 +201,19 @@ public final class WifinexusWebApiServer {
     // CORS, SECURITY HEADERS & AUTHENTICATION
     // =========================================================================
 
+    private static final String PRODUCTION_GITHUB_PAGES_ORIGIN = "https://udhaya6639tech.github.io";
+
     private static boolean handleCorsAndPreflight(HttpExchange ex) throws IOException {
         Headers h = ex.getResponseHeaders();
         String origin = ex.getRequestHeaders().getFirst("Origin");
         if (origin != null && !origin.isBlank() && isAllowedOrigin(origin)) {
-            h.set("Access-Control-Allow-Origin", origin);
+            h.set("Access-Control-Allow-Origin", origin.trim());
             h.set("Vary", "Origin");
         } else if (origin == null || origin.isBlank()) {
-            h.set("Access-Control-Allow-Origin", "https://udhaya6639tech.github.io");
+            h.set("Access-Control-Allow-Origin", PRODUCTION_GITHUB_PAGES_ORIGIN);
             h.set("Vary", "Origin");
         }
-        h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        h.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
         h.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-WIFINEXUS-API-TOKEN, X-WIFINEXUS-BRIDGE-TOKEN");
         h.set("Access-Control-Allow-Private-Network", "true");
         h.set("Access-Control-Max-Age", "600");
@@ -228,8 +230,10 @@ public final class WifinexusWebApiServer {
 
     private static boolean isAllowedOrigin(String origin) {
         String trimmed = origin.trim();
-        if ("null".equals(trimmed)) {
-            return true; // Local file:// testing
+        if ("null".equals(trimmed)
+                || PRODUCTION_GITHUB_PAGES_ORIGIN.equalsIgnoreCase(trimmed)
+                || (PRODUCTION_GITHUB_PAGES_ORIGIN + "/").equalsIgnoreCase(trimmed)) {
+            return true;
         }
         String allowed = AppConfig.getWebApiAllowedOrigins();
         if ("*".equals(allowed)) {

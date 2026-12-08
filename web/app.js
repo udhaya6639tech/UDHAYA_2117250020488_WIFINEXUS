@@ -8,6 +8,9 @@
     const STORAGE_KEY_PUBLISHED = "wifinexus_last_published_url";
     const SESSION_KEY_TOKEN = "wifinexus_session_token";
     const SESSION_KEY_USER = "wifinexus_session_user";
+    const PRODUCTION_BACKEND_URL = "https://wifinexus-backend.onrender.com";
+    const IS_PRODUCTION_HTTPS = window.location.protocol === "https:"
+        && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
 
     const state = {
         connectionState: "CONNECTING", // CONNECTING | CONNECTED | DISCONNECTED | BACKEND_UNAVAILABLE
@@ -60,6 +63,41 @@
 
     const $ = (id) => document.getElementById(id);
 
+    function setText(id, value) {
+        const el = $(id);
+        if (el) el.textContent = value ?? "";
+    }
+
+    function setHtml(id, html) {
+        const el = $(id);
+        if (el) el.innerHTML = html ?? "";
+    }
+
+    function setClass(id, cls) {
+        const el = $(id);
+        if (el) el.className = cls ?? "";
+    }
+
+    function toggleClass(id, cls, force) {
+        const el = $(id);
+        if (el) el.classList.toggle(cls, force);
+    }
+
+    function setDisabled(id, disabled) {
+        const el = $(id);
+        if (el) el.disabled = Boolean(disabled);
+    }
+
+    function setValue(id, value) {
+        const el = $(id);
+        if (el) el.value = value ?? "";
+    }
+
+    function onEvent(id, eventName, handler) {
+        const el = $(id);
+        if (el) el.addEventListener(eventName, handler);
+    }
+
     function esc(str) {
         return String(str ?? "")
             .replace(/&/g, "&amp;")
@@ -70,6 +108,7 @@
 
     function showToast(message) {
         const toast = $("toast");
+        if (!toast) return;
         toast.textContent = message;
         toast.classList.remove("hidden");
         clearTimeout(showToast._t);
@@ -142,33 +181,48 @@
         }
     }
 
+    function isLocalHttpUrl(url) {
+        return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(String(url || "").trim());
+    }
+
     // =========================================================================
-    // BACKEND URL DISCOVERY (backend-config.json -> ?api= -> localStorage)
+    // BACKEND URL DISCOVERY (backend-config.json -> production HTTPS default)
     // =========================================================================
     async function resolveBackendUrl() {
+        state.publishedBackendUrl = IS_PRODUCTION_HTTPS ? PRODUCTION_BACKEND_URL : "";
         try {
             const resp = await fetch(`./backend-config.json?t=${Date.now()}`, { cache: "no-store" });
             if (resp.ok) {
                 const cfg = await resp.json();
                 const validPub = normalizeValidBackendUrl(cfg && cfg.apiBaseUrl);
-                if (validPub) {
+                if (validPub && (!IS_PRODUCTION_HTTPS || !isLocalHttpUrl(validPub))) {
                     state.publishedBackendUrl = validPub;
                 }
             }
         } catch (_) {
-            // Optional config file
+            // Fall back to PRODUCTION_BACKEND_URL on HTTPS production
         }
 
         const params = new URLSearchParams(window.location.search);
         const queryApi = normalizeValidBackendUrl(params.get("api"));
         if (queryApi) {
-            localStorage.setItem(STORAGE_KEY_URL, queryApi);
+            // On HTTPS production, never persist http://localhost into localStorage
+            // so normal visits always use the production Render HTTPS backend.
+            if (!IS_PRODUCTION_HTTPS || !isLocalHttpUrl(queryApi)) {
+                localStorage.setItem(STORAGE_KEY_URL, queryApi);
+            }
             state.backendUrl = queryApi;
             return state.backendUrl;
         }
 
         const lastPublished = localStorage.getItem(STORAGE_KEY_PUBLISHED) || "";
-        const customUrl = normalizeValidBackendUrl(localStorage.getItem(STORAGE_KEY_URL) || "");
+        let customUrl = normalizeValidBackendUrl(localStorage.getItem(STORAGE_KEY_URL) || "");
+
+        // Purge any unintended localhost override when running on production GitHub Pages HTTPS
+        if (IS_PRODUCTION_HTTPS && isLocalHttpUrl(customUrl)) {
+            localStorage.removeItem(STORAGE_KEY_URL);
+            customUrl = "";
+        }
 
         if (state.publishedBackendUrl && state.publishedBackendUrl !== lastPublished) {
             localStorage.setItem(STORAGE_KEY_PUBLISHED, state.publishedBackendUrl);
@@ -177,7 +231,7 @@
             return state.backendUrl;
         }
 
-        state.backendUrl = customUrl || state.publishedBackendUrl || "";
+        state.backendUrl = customUrl || state.publishedBackendUrl || (IS_PRODUCTION_HTTPS ? PRODUCTION_BACKEND_URL : "");
         return state.backendUrl;
     }
 
@@ -187,11 +241,17 @@
     async function apiFetch(path, options = {}, timeoutMs = 25000) {
         const base = normalizeValidBackendUrl(state.backendUrl);
         if (!base) {
-            const err = new Error("No valid Java backend URL configured (GitHub Pages cannot handle API POST requests).");
+            const err = new Error("No valid Java backend URL configured (GitHub Pages cannot handle API requests).");
+            err.errorCategory = "CONFIG_ERROR";
             err.isNetworkError = true;
             throw err;
         }
-        const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+        const method = String(options.method || "GET").toUpperCase();
+        const headers = { ...(options.headers || {}) };
+        // Only attach Content-Type when sending a body so GET /api/health avoids unnecessary CORS preflight
+        if (options.body !== undefined && options.body !== null && !headers["Content-Type"]) {
+            headers["Content-Type"] = "application/json";
+        }
         if (state.sessionToken) {
             headers["Authorization"] = `Bearer ${state.sessionToken}`;
         }
@@ -200,34 +260,68 @@
         try {
             const resp = await fetch(base + path, {
                 ...options,
+                method,
+                mode: "cors",
+                credentials: "omit",
                 headers,
                 signal: controller.signal
             });
-            const data = await resp.json().catch(() => ({}));
+
+            const rawText = await resp.text();
+            let data = null;
+            let jsonParseError = null;
+            if (rawText && rawText.trim().length > 0) {
+                try {
+                    data = JSON.parse(rawText);
+                } catch (parseErr) {
+                    jsonParseError = parseErr;
+                }
+            } else {
+                data = {};
+            }
+
             if (resp.status === 401 && path !== "/api/auth/login") {
                 clearSession();
-                const err = new Error(data.error || "Session expired. Please sign in again.");
+                const err = new Error((data && data.error) || "Session expired. Please sign in again.");
                 err.status = 401;
+                err.errorCategory = "HTTP_ERROR";
                 throw err;
             }
             if (!resp.ok) {
-                const err = new Error(data.error || `HTTP ${resp.status}`);
+                const errMsg = (data && data.error)
+                    ? `HTTP ${resp.status}: ${data.error}`
+                    : `HTTP ${resp.status} (${resp.statusText || "Server Error"})`;
+                const err = new Error(errMsg);
                 err.status = resp.status;
                 err.payload = data;
+                err.errorCategory = "HTTP_ERROR";
                 if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
                     err.isTransient = true;
                 }
                 throw err;
             }
+            if (jsonParseError || data === null || typeof data !== "object") {
+                const err = new Error(`Invalid JSON response from ${base}${path} (received non-JSON payload).`);
+                err.errorCategory = "INVALID_JSON";
+                err.isNetworkError = true;
+                throw err;
+            }
             return data;
         } catch (err) {
-            if (err.name === "AbortError") {
-                const timeoutErr = new Error("Timed out waiting for Render Java backend (free tier may be waking from sleep).");
+            if (err && err.name === "AbortError") {
+                const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s waiting for ${base}${path} (Render free tier may be waking from sleep).`);
+                timeoutErr.errorCategory = "TIMEOUT";
                 timeoutErr.isNetworkError = true;
                 throw timeoutErr;
             }
-            if (!err.status) {
-                err.isNetworkError = true;
+            if (err && !err.errorCategory && !err.status) {
+                const corsOrNetErr = new Error(
+                    `Network or CORS error reaching ${base}${path}: ${err.message || "Failed to fetch"}. `
+                    + `Verify the backend is awake and sends Access-Control-Allow-Origin for ${window.location.origin}.`
+                );
+                corsOrNetErr.errorCategory = "CORS_OR_NETWORK";
+                corsOrNetErr.isNetworkError = true;
+                throw corsOrNetErr;
             }
             throw err;
         } finally {
@@ -316,9 +410,16 @@
             renderChrome();
         }
 
+        let probeOk = false;
         try {
             // 55s timeout to tolerate Render Free-tier cold start cleanly
             const health = await apiFetch("/api/health", { method: "GET" }, 55000);
+            if (!health || typeof health !== "object" || typeof health.backendStatus !== "string") {
+                const invalidErr = new Error("Invalid JSON health payload from backend (missing backendStatus).");
+                invalidErr.errorCategory = "INVALID_JSON";
+                invalidErr.isNetworkError = true;
+                throw invalidErr;
+            }
             state.health = health;
             state.connectionState = "CONNECTED";
             state.lastErrorMessage = "";
@@ -334,25 +435,32 @@
                     clearSession();
                 }
             }
-
-            if (state.authenticated) {
-                await syncAllLiveData();
-            } else {
-                clearOperationalData();
-                renderAll();
-            }
-            return true;
+            probeOk = true;
         } catch (err) {
             state.health = null;
             state.connectionState = "BACKEND_UNAVAILABLE";
-            state.lastErrorMessage = err.message || "Could not reach backend.";
+            const cat = err && err.errorCategory ? `[${err.errorCategory}] ` : "";
+            state.lastErrorMessage = `${cat}${err && err.message ? err.message : "Could not reach backend."}`;
             clearOperationalData();
-            renderAll();
             scheduleAutoReconnect();
-            return false;
         } finally {
             probeInFlight = false;
         }
+
+        // Render outside the network catch block so UI rendering can never masquerade as BACKEND_UNAVAILABLE
+        if (probeOk && state.authenticated) {
+            try {
+                await syncAllLiveData();
+            } catch (_) {
+                // syncAllLiveData already updated state and rendered cleanly
+            }
+        } else {
+            if (!state.authenticated) {
+                clearOperationalData();
+            }
+            renderAll();
+        }
+        return probeOk;
     }
 
     async function syncAllLiveData() {
@@ -1032,31 +1140,39 @@
     // =========================================================================
     // RENDERING (Strictly Real Java Backend Data)
     // =========================================================================
+    function safeRender(name, fn) {
+        try {
+            fn();
+        } catch (err) {
+            console.error(`[WIFINEXUS] Render error in ${name}:`, err);
+        }
+    }
+
     function renderAll() {
-        renderChrome();
+        safeRender("renderChrome", renderChrome);
         if (!state.authenticated || state.connectionState !== "CONNECTED") {
-            $("authGate").classList.remove("hidden");
-            $("dashboardMain").classList.add("hidden");
-            $("bottomControlBar").classList.add("hidden");
-            renderAuthGate();
+            toggleClass("authGate", "hidden", false);
+            toggleClass("dashboardMain", "hidden", true);
+            toggleClass("bottomControlBar", "hidden", true);
+            safeRender("renderAuthGate", renderAuthGate);
             return;
         }
-        $("authGate").classList.add("hidden");
-        $("dashboardMain").classList.remove("hidden");
-        $("bottomControlBar").classList.remove("hidden");
+        toggleClass("authGate", "hidden", true);
+        toggleClass("dashboardMain", "hidden", false);
+        toggleClass("bottomControlBar", "hidden", false);
 
-        renderOverview();
-        renderIntelligence();
-        renderHotspot();
-        renderDevices();
-        renderNetwork();
-        renderAlerts();
-        renderServer();
-        renderEsp32();
-        renderDatabase();
-        renderAppLogs();
-        renderStaff();
-        renderBottomBar();
+        safeRender("renderOverview", renderOverview);
+        safeRender("renderIntelligence", renderIntelligence);
+        safeRender("renderHotspot", renderHotspot);
+        safeRender("renderDevices", renderDevices);
+        safeRender("renderNetwork", renderNetwork);
+        safeRender("renderAlerts", renderAlerts);
+        safeRender("renderServer", renderServer);
+        safeRender("renderEsp32", renderEsp32);
+        safeRender("renderDatabase", renderDatabase);
+        safeRender("renderAppLogs", renderAppLogs);
+        safeRender("renderStaff", renderStaff);
+        safeRender("renderBottomBar", renderBottomBar);
     }
 
     function renderChrome() {
@@ -1148,38 +1264,39 @@
         const connected = state.connectionState === "CONNECTED" && h;
         const connecting = state.connectionState === "CONNECTING";
 
-        $("authBackendBadge").textContent = connected ? "BACKEND: CONNECTED" : (connecting ? "BACKEND: CONNECTING..." : "BACKEND: UNAVAILABLE");
-        $("authBackendBadge").className = "badge " + (connected ? "badge-green" : (connecting ? "badge-amber" : "badge-danger"));
+        setText("authBackendBadge", connected ? "BACKEND: CONNECTED" : (connecting ? "BACKEND: CONNECTING..." : "BACKEND: UNAVAILABLE"));
+        setClass("authBackendBadge", "badge " + (connected ? "badge-green" : (connecting ? "badge-amber" : "badge-danger")));
 
-        $("authDbBadge").textContent = connected
+        setText("authDbBadge", connected
             ? (h.databaseConnected ? `MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "MYSQL: DISCONNECTED")
-            : "MYSQL: UNKNOWN";
-        $("authDbBadge").className = "badge " + (connected ? (h.databaseConnected ? "badge-green" : "badge-danger") : "badge-muted");
+            : "MYSQL: UNKNOWN");
+        setClass("authDbBadge", "badge " + (connected ? (h.databaseConnected ? "badge-green" : "badge-danger") : "badge-muted"));
 
         if (connected && h.cloudMode) {
-            $("authBridgeBadge").textContent = h.bridgeConnected ? "BRIDGE: CONNECTED" : "BRIDGE: OFFLINE";
-            $("authBridgeBadge").className = "badge " + (h.bridgeConnected ? "badge-green" : "badge-amber");
+            setText("authBridgeBadge", h.bridgeConnected ? "BRIDGE: CONNECTED" : "BRIDGE: OFFLINE");
+            setClass("authBridgeBadge", "badge " + (h.bridgeConnected ? "badge-green" : "badge-amber"));
         } else {
-            $("authBridgeBadge").textContent = connected ? "BRIDGE: DIRECT" : "BRIDGE: UNKNOWN";
-            $("authBridgeBadge").className = "badge " + (connected ? "badge-cyan" : "badge-muted");
+            setText("authBridgeBadge", connected ? "BRIDGE: DIRECT" : "BRIDGE: UNKNOWN");
+            setClass("authBridgeBadge", "badge " + (connected ? "badge-cyan" : "badge-muted"));
         }
 
-        $("authEspBadge").textContent = connected
+        setText("authEspBadge", connected
             ? (h.esp32Connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED")
-            : "ESP32: UNKNOWN";
-        $("authEspBadge").className = "badge " + (connected ? (h.esp32Connected ? "badge-green" : "badge-amber") : "badge-muted");
+            : "ESP32: UNKNOWN");
+        setClass("authEspBadge", "badge " + (connected ? (h.esp32Connected ? "badge-green" : "badge-amber") : "badge-muted"));
 
-        $("authUnavailableHelp").classList.toggle("hidden", Boolean(connected || connecting));
-        $("authFailedUrl").textContent = state.backendUrl || "(not configured)";
+        toggleClass("authUnavailableHelp", "hidden", Boolean(connected || connecting));
         if (state.lastErrorMessage) {
-            $("authErrorDetail").innerHTML = `${esc(state.lastErrorMessage)} (Target: <code>${esc(state.backendUrl || "not set")}</code>). `;
+            setHtml("authErrorDetail", `${esc(state.lastErrorMessage)} (Target: <code id="authFailedUrl">${esc(state.backendUrl || "not configured")}</code>). `);
+        } else {
+            setHtml("authErrorDetail", `Could not reach the deployed Render Java REST API at <code id="authFailedUrl">${esc(state.backendUrl || "not configured")}</code>.`);
         }
 
         const needsSetup = Boolean(connected && h.databaseConnected && h.hasAnyAdmin === false);
-        $("setupForm").classList.toggle("hidden", !needsSetup);
-        $("loginForm").classList.toggle("hidden", needsSetup);
-        $("authPanelTitle").textContent = needsSetup ? "Initial Cloud Admin Setup" : "WIFINEXUS Administrator Sign-In";
-        $("loginSubmitBtn").disabled = !connected;
+        toggleClass("setupForm", "hidden", !needsSetup);
+        toggleClass("loginForm", "hidden", needsSetup);
+        setText("authPanelTitle", needsSetup ? "Initial Cloud Admin Setup" : "WIFINEXUS Administrator Sign-In");
+        setDisabled("loginSubmitBtn", !connected);
     }
 
     function renderOverview() {
@@ -2037,18 +2154,21 @@
             const validUrl = normalizeValidBackendUrl(raw);
             const fb = $("connectModalFeedback");
             if (!validUrl) {
-                fb.textContent = "Enter a valid https:// Render URL or http://127.0.0.1:8085 (not a github.io URL).";
+                if (fb) fb.textContent = "Enter a valid https:// Render URL or http://127.0.0.1:8085 (not a github.io URL).";
                 return;
             }
-            fb.textContent = "Testing live /api/health endpoint...";
+            if (fb) fb.textContent = "Testing live /api/health endpoint...";
             state.backendUrl = validUrl;
-            localStorage.setItem(STORAGE_KEY_URL, validUrl);
+            // On HTTPS production, only persist HTTPS custom URLs (never make localhost sticky)
+            if (!IS_PRODUCTION_HTTPS || !isLocalHttpUrl(validUrl)) {
+                localStorage.setItem(STORAGE_KEY_URL, validUrl);
+            }
             const ok = await probeBackendAndSync();
             if (ok) {
-                $("connectModal").classList.add("hidden");
+                toggleClass("connectModal", "hidden", true);
                 showToast(`Connected to ${validUrl}`);
             } else {
-                fb.textContent = `BACKEND UNAVAILABLE: Could not reach ${validUrl}/api/health.`;
+                if (fb) fb.textContent = `BACKEND UNAVAILABLE: ${state.lastErrorMessage || `Could not reach ${validUrl}/api/health.`}`;
             }
         });
 
