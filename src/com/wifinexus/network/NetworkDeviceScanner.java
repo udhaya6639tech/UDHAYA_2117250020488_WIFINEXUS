@@ -338,15 +338,21 @@ public class NetworkDeviceScanner {
         for (String ipNow : seenIpsNow) {
             missedScanCounts.remove(ipNow);
         }
-        Set<String> ipsToEvict = ConcurrentHashMap.newKeySet();
+        // Deduplicate distinct IPs across UNAUTH:<ip> and UNAUTH_REG:<ip> keys
+        // so each absent IP increments its missed-scan count exactly once per scan.
+        Set<String> trackedAbsentIps = ConcurrentHashMap.newKeySet();
         for (String key : alertedDevices) {
             int idx = key.indexOf(':');
             String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
             if (!seenIpsNow.contains(ipKey)) {
-                int missed = missedScanCounts.merge(ipKey, 1, Integer::sum);
-                if (missed >= MISSED_SCANS_BEFORE_REALERT) {
-                    ipsToEvict.add(ipKey);
-                }
+                trackedAbsentIps.add(ipKey);
+            }
+        }
+        Set<String> ipsToEvict = ConcurrentHashMap.newKeySet();
+        for (String ipKey : trackedAbsentIps) {
+            int missed = missedScanCounts.merge(ipKey, 1, Integer::sum);
+            if (missed >= MISSED_SCANS_BEFORE_REALERT) {
+                ipsToEvict.add(ipKey);
             }
         }
         if (!ipsToEvict.isEmpty()) {
@@ -506,29 +512,7 @@ public class NetworkDeviceScanner {
             //   the ESP32 buzzer right after an admin resolves an alert.
             // - Still clears truly disconnected hosts (>= 4 missed scans, ~2 min) so a
             //   genuine reconnect fires a fresh alert and activates the buzzer.
-            Set<String> seenIpsNow = rawHosts.keySet();
-            for (String ipNow : seenIpsNow) {
-                missedScanCounts.remove(ipNow);
-            }
-            Set<String> ipsToEvict = ConcurrentHashMap.newKeySet();
-            for (String key : alertedDevices) {
-                int idx = key.indexOf(':');
-                String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
-                if (!seenIpsNow.contains(ipKey)) {
-                    int missed = missedScanCounts.merge(ipKey, 1, Integer::sum);
-                    if (missed >= MISSED_SCANS_BEFORE_REALERT) {
-                        ipsToEvict.add(ipKey);
-                    }
-                }
-            }
-            if (!ipsToEvict.isEmpty()) {
-                alertedDevices.removeIf(key -> {
-                    int idx = key.indexOf(':');
-                    String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
-                    return ipsToEvict.contains(ipKey);
-                });
-                ipsToEvict.forEach(missedScanCounts::remove);
-            }
+            reconcileSeenIps(rawHosts.keySet());
 
             DeviceDAO deviceDAO = new DeviceDAO();
             List<DetectedDevice> detectedList = new ArrayList<>();

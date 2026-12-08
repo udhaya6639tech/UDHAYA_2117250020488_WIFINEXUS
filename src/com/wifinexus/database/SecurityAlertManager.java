@@ -31,6 +31,8 @@ public class SecurityAlertManager {
 
             int rows = statement.executeUpdate();
             if (rows > 0) {
+                // Any newly generated security alert re-arms the ESP32 hardware alarm/buzzer
+                com.wifinexus.access.AccessControlService.clearAlarmSilencedFlag();
                 AppLogger.security("ALERTS", "Alert created [" + alertType + "] for " + deviceIP + ": " + description);
                 return true;
             }
@@ -74,31 +76,49 @@ public class SecurityAlertManager {
     }
 
     public static boolean resolveAlert(int alertId, String resolvedBy) throws SQLException {
-        String lookupSql = "SELECT device_ip FROM security_alerts WHERE alert_id = ?";
+        String lookupSql = "SELECT device_ip, alert_type FROM security_alerts WHERE alert_id = ?";
         String sql = """
             UPDATE security_alerts
             SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
             WHERE alert_id = ?
             """;
+        String dupSql = """
+            UPDATE security_alerts
+            SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
+            WHERE device_ip = ? AND alert_type = ? AND status = 'Unresolved'
+            """;
         String resolvedIp = null;
+        String resolvedType = null;
+        String actor = resolvedBy == null ? "admin" : resolvedBy;
         try (Connection connection = DatabaseConnection.getConnection()) {
             try (PreparedStatement lookup = connection.prepareStatement(lookupSql)) {
                 lookup.setInt(1, alertId);
                 try (ResultSet rs = lookup.executeQuery()) {
                     if (rs.next()) {
                         resolvedIp = rs.getString("device_ip");
+                        resolvedType = rs.getString("alert_type");
                     }
                 }
             }
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+                statement.setString(1, actor);
                 statement.setInt(2, alertId);
                 boolean updated = statement.executeUpdate() > 0;
                 if (updated) {
                     if (resolvedIp != null && !resolvedIp.isBlank()) {
+                        if (resolvedType != null && !resolvedType.isBlank()) {
+                            try (PreparedStatement dupPs = connection.prepareStatement(dupSql)) {
+                                dupPs.setString(1, actor);
+                                dupPs.setString(2, resolvedIp);
+                                dupPs.setString(3, resolvedType);
+                                dupPs.executeUpdate();
+                            }
+                        }
                         com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(resolvedIp);
                     }
-                    AppLogger.security("ALERTS", "Alert #" + alertId + " marked Resolved by " + resolvedBy);
+                    com.wifinexus.access.AccessControlService.silenceEsp32BuzzerOnResolve(
+                            "Alert #" + alertId + (resolvedIp != null ? " (" + resolvedIp + ")" : ""));
+                    AppLogger.security("ALERTS", "Alert #" + alertId + " marked Resolved by " + actor);
                 }
                 return updated;
             }
@@ -113,6 +133,7 @@ public class SecurityAlertManager {
             WHERE status = 'Unresolved'
             """;
         List<String> resolvedIps = new ArrayList<>();
+        String actor = resolvedBy == null ? "admin" : resolvedBy;
         try (Connection connection = DatabaseConnection.getConnection()) {
             try (PreparedStatement lookup = connection.prepareStatement(lookupSql);
                  ResultSet rs = lookup.executeQuery()) {
@@ -124,13 +145,15 @@ public class SecurityAlertManager {
                 }
             }
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+                statement.setString(1, actor);
                 int count = statement.executeUpdate();
+                for (String ip : resolvedIps) {
+                    com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(ip);
+                }
+                com.wifinexus.access.AccessControlService.silenceEsp32BuzzerOnResolve(
+                        "Resolved all (" + count + ") open alert(s)");
                 if (count > 0) {
-                    for (String ip : resolvedIps) {
-                        com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(ip);
-                    }
-                    AppLogger.security("ALERTS", "Resolved " + count + " open security alert(s) by " + resolvedBy);
+                    AppLogger.security("ALERTS", "Resolved " + count + " open security alert(s) by " + actor);
                 }
                 return count;
             }

@@ -52,6 +52,33 @@ public final class AccessControlService {
     private static final Pattern ARP_MAC_PATTERN = Pattern.compile("lladdr\\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})");
     private static final DeviceDAO deviceDAO = new DeviceDAO();
     private static volatile NetworkAccessController activeController;
+    // Set true when an administrator resolves an alert so the ESP32 GPIO 23 buzzer
+    // immediately silences to SAFE and stays quiet until a NEW alert is generated.
+    private static volatile boolean alarmSilencedByResolve = false;
+
+    public static void clearAlarmSilencedFlag() {
+        alarmSilencedByResolve = false;
+    }
+
+    public static boolean isAlarmSilencedByResolve() {
+        return alarmSilencedByResolve;
+    }
+
+    /**
+     * Immediately silences the ESP32 GPIO 23 buzzer (sends SAFE) when an administrator
+     * resolves an unauthorized device alert, and prevents subsequent stale-alert syncs
+     * from re-activating the buzzer until a genuinely new alert is raised.
+     */
+    public static void silenceEsp32BuzzerOnResolve(String reason) {
+        alarmSilencedByResolve = true;
+        if (WifinexusTcpServer.isEsp32Connected()) {
+            WifinexusTcpServer.sendCommandToESP32("SAFE");
+            AppLogger.security("ESP32-SYNC", "Buzzer silenced -> SAFE sent to ESP32 [trigger: " + reason + "]");
+        }
+        if (AppConfig.isCloudMode() && com.wifinexus.network.BridgeRelayState.isBridgeOnline()) {
+            com.wifinexus.network.BridgeRelayState.enqueueAsync("ESP32_COMMAND", "SAFE");
+        }
+    }
 
     private AccessControlService() {
     }
@@ -349,14 +376,18 @@ public final class AccessControlService {
         try {
             int unresolved = SecurityAlertManager.getUnresolvedAlertCount();
             int unauthorized = deviceDAO.countUnauthorizedDevices();
-            // Active hardware alarm (ESP32 Red LED + Buzzer) is driven by unresolved alerts:
-            // once an administrator resolves all open alerts, the alarm/buzzer silences to SAFE.
-            boolean safe = (unresolved == 0);
+            // Active hardware alarm (ESP32 Red LED + GPIO 23 Buzzer) silences to SAFE when
+            // all open alerts are resolved OR immediately after an admin resolves an alert
+            // (staying silenced until a brand-new unauthorized/security alert is generated).
+            boolean safe = (unresolved == 0) || alarmSilencedByResolve;
             String summary;
             if (unresolved == 0 && unauthorized == 0) {
                 summary = "NETWORK SAFE (0 open alerts, 0 unauthorized devices)";
             } else if (unresolved == 0) {
                 summary = String.format("ALERTS RESOLVED (0 open alerts, %d unauthorized device(s) on watch)", unauthorized);
+            } else if (alarmSilencedByResolve) {
+                summary = String.format("ALARM SILENCED BY ADMIN (%d older alert(s), %d unauthorized device(s))",
+                        unresolved, unauthorized);
             } else {
                 summary = String.format("SECURITY ALERT (%d open alert(s), %d unauthorized device(s))", unresolved, unauthorized);
             }
