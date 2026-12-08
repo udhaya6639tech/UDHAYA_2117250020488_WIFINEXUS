@@ -1,0 +1,24 @@
+name: Keep WIFINEXUS Docker Backend Awake 24/7
+
+on:
+  schedule:
+    # Ping Render Docker backend every 10 minutes (24 hours/day) so free tier never sleeps after 15m idle
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: backend-keep-alive
+  cancel-in-progress: true
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Java 21 Docker Backend (/api/health)
+        run: |
+          URL="https://wifinexus-backend.onrender.com/api/health"
+          echo "Pinging ${URL} at $(date -u '+%Y-%m-%d %H:%M:%S UTC')..."
+          RESPONSE=$(curl -fsS --max-time 60 --retry 2 --retry-delay 5 "${URL}")
+          echo "Health response: ${RESPONSE}"
+          echo "${RESPONSE}" | grep -q '"backendStatus":"CONNECTED"'
+          echo "WIFINEXUS Docker backend is ONLINE and healthy."
