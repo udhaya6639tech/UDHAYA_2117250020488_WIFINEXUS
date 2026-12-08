@@ -113,6 +113,18 @@
             buzzerActive: false,
             lastEvent: "None",
             events: []
+        },
+        // Opt-in Local Hardware Bridge (connects to user's running WIFINEXUS Java ESP32 + 30s Hotspot service ONLY when user explicitly connects)
+        hwBridge: {
+            connected: false,
+            baseUrl: "",
+            token: "",
+            username: "",
+            lastSyncAt: null,
+            lastError: "",
+            esp32: null,
+            network: null,
+            alerts: []
         }
     };
 
@@ -288,6 +300,7 @@
 
         // Restore active session if valid & not expired
         restoreSession();
+        restoreHwBridgeSession();
 
         // Record browser startup network state in networkHistory
         await recordNetworkEvent("STARTUP", navigator.onLine ? "Browser online at startup" : "Browser offline at startup");
@@ -1369,6 +1382,190 @@
     }
 
     // =========================================================================
+    // OPT-IN LOCAL HARDWARE BRIDGE (PHYSICAL ESP32 + 30s HOTSPOT MONITOR)
+    // Only invoked after the user explicitly clicks Connect in ESP32 Controls.
+    // =========================================================================
+    const HW_BRIDGE_SESSION_KEY = "wifinexus_hw_bridge_session";
+
+    function restoreHwBridgeSession() {
+        try {
+            const raw = sessionStorage.getItem(HW_BRIDGE_SESSION_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.baseUrl && parsed.token) {
+                runtime.hwBridge.baseUrl = parsed.baseUrl;
+                runtime.hwBridge.token = parsed.token;
+                runtime.hwBridge.username = parsed.username || "admin";
+                runtime.hwBridge.connected = true;
+            }
+        } catch (_) {}
+    }
+
+    async function hwFetch(path, options = {}, timeoutMs = 12000) {
+        const base = String(runtime.hwBridge.baseUrl || "").replace(/\/+$/, "");
+        if (!base) throw new Error("Local hardware bridge URL is not set.");
+        const headers = { ...(options.headers || {}) };
+        if (options.body !== undefined && options.body !== null && !headers["Content-Type"]) {
+            headers["Content-Type"] = "application/json";
+        }
+        if (runtime.hwBridge.token) {
+            headers["Authorization"] = `Bearer ${runtime.hwBridge.token}`;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const resp = await window.fetch(base + path, {
+                ...options,
+                mode: "cors",
+                credentials: "omit",
+                headers,
+                signal: controller.signal
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.status === 401 && path !== "/api/auth/login") {
+                disconnectHardwareBridge();
+                throw new Error(data.error || "Local hardware bridge session expired. Reconnect in ESP32 Controls.");
+            }
+            if (!resp.ok) {
+                throw new Error(data.error || `HTTP ${resp.status}`);
+            }
+            return data;
+        } catch (err) {
+            if (err && err.name === "AbortError") {
+                throw new Error("Timed out reaching local WIFINEXUS hardware service.");
+            }
+            throw err;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    async function connectHardwareBridge(baseUrl, username, password) {
+        requireAdmin("connect physical ESP32 & 30s hotspot hardware service");
+        const cleanUrl = String(baseUrl || "").trim().replace(/\/+$/, "");
+        if (!/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(cleanUrl)) {
+            throw new Error("Enter a valid local hardware service URL (e.g. http://127.0.0.1:8085).");
+        }
+        runtime.hwBridge.baseUrl = cleanUrl;
+        runtime.hwBridge.token = "";
+        const auth = await hwFetch("/api/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ username: String(username || "").trim(), password: String(password || "") })
+        });
+        if (!auth || !auth.token) {
+            throw new Error("Authentication failed on local hardware service.");
+        }
+        runtime.hwBridge.token = auth.token;
+        runtime.hwBridge.username = auth.username || username;
+        runtime.hwBridge.connected = true;
+        runtime.hwBridge.lastError = "";
+        sessionStorage.setItem(HW_BRIDGE_SESSION_KEY, JSON.stringify({
+            baseUrl: cleanUrl,
+            token: auth.token,
+            username: runtime.hwBridge.username
+        }));
+        await syncHardwareBridge();
+        await log("INFO", "ESP32", `Connected live physical ESP32 & 30s Hotspot Monitor service (${cleanUrl}).`);
+        return runtime.hwBridge;
+    }
+
+    function disconnectHardwareBridge() {
+        runtime.hwBridge.connected = false;
+        runtime.hwBridge.token = "";
+        runtime.hwBridge.esp32 = null;
+        runtime.hwBridge.network = null;
+        runtime.hwBridge.alerts = [];
+        runtime.hwBridge.lastError = "";
+        sessionStorage.removeItem(HW_BRIDGE_SESSION_KEY);
+    }
+
+    async function syncHardwareBridge() {
+        if (!runtime.hwBridge.connected || !runtime.hwBridge.token) return null;
+        try {
+            const [esp, net, al] = await Promise.all([
+                hwFetch("/api/esp32", { method: "GET" }, 10000),
+                hwFetch("/api/network", { method: "GET" }, 10000),
+                hwFetch("/api/alerts", { method: "GET" }, 10000)
+            ]);
+            runtime.hwBridge.esp32 = esp;
+            runtime.hwBridge.network = net;
+            runtime.hwBridge.alerts = (al && Array.isArray(al.alerts)) ? al.alerts : [];
+            runtime.hwBridge.lastSyncAt = nowIso();
+            runtime.hwBridge.lastError = "";
+            return runtime.hwBridge;
+        } catch (err) {
+            runtime.hwBridge.lastError = err.message || "Hardware sync error";
+            throw err;
+        }
+    }
+
+    async function sendHardwareEsp32Command(command) {
+        requireAdmin("send real hardware commands to ESP32");
+        if (!runtime.hwBridge.connected) {
+            throw new Error("Physical ESP32 hardware bridge is not connected.");
+        }
+        const cmd = String(command || "").trim().toUpperCase();
+        const res = await hwFetch("/api/esp32/command", {
+            method: "POST",
+            body: JSON.stringify({ command: cmd })
+        }, 15000);
+        await syncHardwareBridge();
+        await log("INFO", "ESP32", `Real ESP32 command ${cmd} -> ${res.deliveryStatus || "OK"} (${res.ackMessage || "ACK"}, ${res.latencyMs ?? 0}ms).`);
+        return res;
+    }
+
+    async function triggerHardwareScan() {
+        requireAdmin("trigger live hotspot scan");
+        const res = await hwFetch("/api/network/scan", { method: "POST", body: "{}" }, 60000);
+        await syncHardwareBridge();
+        await log("INFO", "HOTSPOT", `Live hotspot scan completed: ${res.lastMessage || "OK"}`);
+        return res;
+    }
+
+    async function toggleHardwareAutoScan(enabled) {
+        requireAdmin("toggle 30-second hotspot auto-scan");
+        const res = await hwFetch("/api/network/auto-scan", {
+            method: "POST",
+            body: JSON.stringify({ enabled: Boolean(enabled), intervalSeconds: 30 })
+        }, 12000);
+        await syncHardwareBridge();
+        return res;
+    }
+
+    async function authorizeHardwareHost(ipAddress, macAddress, hostname) {
+        requireAdmin("authorize live hotspot device");
+        const res = await hwFetch("/api/network/authorize-host", {
+            method: "POST",
+            body: JSON.stringify({ ipAddress, macAddress: macAddress || "", hostname: hostname || "" })
+        }, 15000);
+        await syncHardwareBridge();
+        await log("INFO", "DEVICES", `Authorized live hotspot device ${res.deviceName} (${ipAddress}) -> globalSafe=${res.globalSafe}`);
+        return res;
+    }
+
+    async function resolveHardwareAlert(alertId) {
+        requireAdmin("resolve hardware security alert");
+        const res = await hwFetch("/api/alerts/resolve", {
+            method: "POST",
+            body: JSON.stringify({ alertId: Number(alertId) })
+        }, 15000);
+        await syncHardwareBridge();
+        await log("INFO", "ALERT", `Resolved live hardware alert #${alertId} -> globalSafe=${res.globalSafe}`);
+        return res;
+    }
+
+    async function resolveAllHardwareAlerts() {
+        requireAdmin("resolve all hardware security alerts");
+        const res = await hwFetch("/api/alerts/resolve-all", {
+            method: "POST",
+            body: "{}"
+        }, 15000);
+        await syncHardwareBridge();
+        await log("INFO", "ALERT", `Resolved all (${res.resolvedCount || 0}) live hardware alerts -> globalSafe=${res.globalSafe}`);
+        return res;
+    }
+
+    // =========================================================================
     // FULL SNAPSHOT AGGREGATOR FOR UI RENDERERS
     // =========================================================================
     async function loadDashboardState() {
@@ -1512,6 +1709,15 @@
         connectRealEsp32Serial,
         disconnectRealEsp32Serial,
         sendRealEsp32SerialCommand,
+        connectHardwareBridge,
+        disconnectHardwareBridge,
+        syncHardwareBridge,
+        sendHardwareEsp32Command,
+        triggerHardwareScan,
+        toggleHardwareAutoScan,
+        authorizeHardwareHost,
+        resolveHardwareAlert,
+        resolveAllHardwareAlerts,
         loadDashboardState,
         log,
         recordActivity,

@@ -152,6 +152,7 @@ public final class WifinexusWebApiServer {
             server.createContext("/api/network", WifinexusWebApiServer::handleNetwork);
             server.createContext("/api/network/scan", WifinexusWebApiServer::handleNetworkScan);
             server.createContext("/api/network/auto-scan", WifinexusWebApiServer::handleNetworkAutoScan);
+            server.createContext("/api/network/authorize-host", WifinexusWebApiServer::handleAuthorizeDiscoveredHost);
             server.createContext("/api/server", WifinexusWebApiServer::handleServerMonitor);
             server.createContext("/api/esp32", WifinexusWebApiServer::handleEsp32);
             server.createContext("/api/esp32/command", WifinexusWebApiServer::handleEsp32Command);
@@ -1180,6 +1181,65 @@ public final class WifinexusWebApiServer {
             }
             NetworkDeviceScanner.NetworkContext ctx = NetworkDeviceScanner.detectNetworkContext("auto");
             sendJson(ex, 200, formatNetworkJson(ctx, NetworkDeviceScanner.getLastScanResult()));
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    /**
+     * 1-click Authorize for any unregistered or unauthorized host detected on the 30s hotspot scan.
+     * Registers (or updates) the device as Authorized in MySQL, resolves open alerts for its IP,
+     * and sends SAFE to the ESP32 (Green LED ON, Red LED & Buzzer OFF) if no other open alerts remain.
+     */
+    private static void handleAuthorizeDiscoveredHost(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            Map<String, String> body = parseJsonBody(ex);
+            String ip = trimOrEmpty(body.get("ipAddress"));
+            String macRaw = trimOrEmpty(body.get("macAddress")).replaceAll("\\s*\\(.*\\)$", "").trim();
+            String hostname = trimOrEmpty(body.get("hostname"));
+            if (!DeviceValidator.isValidIpv4(ip)) {
+                sendJson(ex, 400, "{\"error\":\"Valid IPv4 address is required.\"}");
+                return;
+            }
+            String cleanMac = DeviceValidator.isValidMacAddress(macRaw) ? DeviceValidator.normalizeMacAddress(macRaw) : null;
+            DeviceDAO.DeviceRecord existing = deviceDAO.findByIp(ip);
+            String deviceId;
+            String deviceName;
+            String deviceType;
+            if (existing != null) {
+                deviceId = existing.deviceId;
+                deviceName = existing.deviceName;
+                deviceType = existing.deviceType;
+                if (cleanMac != null && (existing.macAddress == null || existing.macAddress.isBlank())) {
+                    deviceDAO.updateMacIfMissing(ip, cleanMac);
+                }
+            } else {
+                String suffix = ip.substring(ip.lastIndexOf('.') + 1);
+                deviceId = "DEV-" + suffix + "-" + (System.currentTimeMillis() % 1000);
+                deviceName = (!hostname.isEmpty() && !"-".equals(hostname)) ? hostname : ("Hotspot Device " + ip);
+                deviceType = "Mobile";
+                deviceDAO.addDevice(deviceId, deviceName, cleanMac, ip, deviceType, "Authorized");
+            }
+            DeviceTarget target = new DeviceTarget(deviceId, deviceName, ip, cleanMac, deviceType);
+            AccessControlService.authorizeDevice(target, "web:" + actor);
+            AccessControlService.GlobalSecurityState gs = AccessControlService.getGlobalSecurityState();
+            sendJson(ex, 200, "{"
+                    + "\"authorized\":true,"
+                    + "\"deviceId\":" + q(deviceId) + ","
+                    + "\"deviceName\":" + q(deviceName) + ","
+                    + "\"ipAddress\":" + q(ip) + ","
+                    + "\"globalSafe\":" + gs.safe + ","
+                    + "\"unresolvedAlerts\":" + gs.unresolvedAlerts + ","
+                    + "\"globalSummary\":" + q(gs.summary)
+                    + "}");
         } catch (Exception e) {
             sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
         }

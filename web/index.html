@@ -90,7 +90,7 @@
                 <div class="topbar-right">
                     <span id="modePill" class="status-pill pill-live">GITHUB PAGES &ndash; LOCAL MODE</span>
                     <span id="browserNetPill" class="status-pill pill-safe">BROWSER: ONLINE</span>
-                    <span id="hwPill" class="status-pill pill-demo">REAL ESP32: NOT AVAILABLE</span>
+                    <button id="hwPill" type="button" class="status-pill pill-demo" style="cursor:pointer;" data-jump="esp32">REAL ESP32: NOT AVAILABLE</button>
                     <button id="refreshAllBtn" class="btn btn-secondary">Refresh</button>
                 </div>
             </header>
@@ -561,6 +561,28 @@
                             </table>
                         </div>
                     </div>
+
+                    <!-- Live Physical ESP32 & 30s Hotspot Security Alerts (Shown when Local Hardware Bridge Connected) -->
+                    <div id="hwAlertsCard" class="card hidden">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Live Physical Hotspot &amp; ESP32 Security Alerts (MySQL)</h2>
+                                <p class="muted-text">Unregistered hotspot detections (every 30s) &amp; manual ALERT tests. ESP32 switches to GREEN LED (buzzer OFF) only when all open alerts here are resolved or devices are authorized.</p>
+                            </div>
+                            <div class="btn-row">
+                                <span id="hwAlertsOpenBadge" class="badge badge-green">0 OPEN</span>
+                                <button id="hwResolveAllBtn" class="btn btn-success btn-sm admin-only">Resolve All &amp; Silence Buzzer</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table compact">
+                                <thead>
+                                    <tr><th>Alert ID</th><th>Device IP</th><th>Type</th><th>Description</th><th>Status</th><th>Time</th><th>Action</th></tr>
+                                </thead>
+                                <tbody id="hwAlertsTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- 7. APPLICATION RUNTIME MONITOR (Replaces Server Monitor) -->
@@ -656,35 +678,106 @@
                                 <pre id="demoEspLog" class="code-console"></pre>
                             </div>
 
-                            <!-- MODE B: REAL HARDWARE MODE (WEB SERIAL) -->
+                            <!-- MODE B: REAL HARDWARE MODE (LOCAL ESP32 TCP BRIDGE + WEB SERIAL) -->
                             <div class="card" style="background:var(--bg-card-alt);">
                                 <div class="card-header wrap">
-                                    <h3>B. REAL HARDWARE MODE (Direct Web Serial)</h3>
-                                    <span id="serialApiBadge" class="badge badge-muted">CHECKING WEB SERIAL</span>
+                                    <h3>B. REAL HARDWARE MODE (Physical ESP32 + 30s Hotspot)</h3>
+                                    <span id="serialApiBadge" class="badge badge-muted">DISCONNECTED</span>
                                 </div>
                                 <div class="info-callout" style="font-size:0.78rem;">
-                                    <strong>Strict Hardware Verification:</strong>
-                                    GitHub Pages cannot reach an ESP32 on another network over raw TCP port 5000. Real hardware control is available <strong>only</strong> if you connect a USB-serial ESP32 directly to a Web Serial-capable browser (Chrome/Edge desktop) whose firmware echoes <code>ACK:ALERT</code> / <code>ACK:SAFE</code> / <code>STATUS:...</code> over serial. No command is reported successful until an actual hardware ACK is received.
+                                    <strong>Live Physical ESP32 &amp; 30-Second Hotspot Monitor:</strong>
+                                    Connect to your running local WIFINEXUS Java service (<code>http://127.0.0.1:8085</code>, TCP <code>5000</code>) to control your physical ESP32 <strong>Red LED (GPIO 19)</strong>, <strong>Green LED (GPIO 18)</strong>, and <strong>Active Buzzer (GPIO 23)</strong>, and monitor hotspot devices every 30 seconds. Clicking <strong>ALERT</strong> sounds the buzzer; ESP32 returns to <strong>GREEN LED (SAFE)</strong> only when you click <strong>Authorize</strong> on the device or <strong>Resolve</strong> in Security Alerts.
                                 </div>
+
+                                <form id="hwBridgeConnectForm" class="form-group" style="gap:8px;margin-bottom:10px;">
+                                    <div class="btn-row">
+                                        <input id="hwBridgeUrlInput" type="url" class="input-control" value="http://127.0.0.1:8085" placeholder="http://127.0.0.1:8085" required>
+                                        <input id="hwBridgeUserInput" type="text" class="input-control" placeholder="Local admin username" value="admin" required>
+                                        <input id="hwBridgePassInput" type="password" class="input-control" placeholder="Local admin password" required>
+                                    </div>
+                                    <div class="btn-row">
+                                        <button id="hwBridgeConnectBtn" type="submit" class="btn btn-primary btn-sm admin-only">Connect Physical ESP32 &amp; 30s Monitor</button>
+                                        <button id="hwBridgeDisconnectBtn" type="button" class="btn btn-secondary btn-sm admin-only" disabled>Disconnect Bridge</button>
+                                        <button id="realSerialConnectBtn" type="button" class="btn btn-outline btn-sm admin-only">USB Web Serial</button>
+                                        <button id="realSerialDisconnectBtn" type="button" class="btn btn-secondary btn-sm hidden">Close Serial</button>
+                                    </div>
+                                </form>
+
+                                <div class="esp-hardware-panel">
+                                    <div class="oled-screen" aria-label="Real ESP32 OLED State">
+                                        <div class="oled-line oled-title">WIFINEXUS [LIVE]</div>
+                                        <div id="realOledWifi" class="oled-line">ESP32: DISCONNECTED</div>
+                                        <div id="realOledStatus" class="oled-line oled-status">STATUS: UNVERIFIED</div>
+                                    </div>
+                                    <div class="led-column">
+                                        <div class="led-box">
+                                            <span id="realGreenLed" class="led led-green"></span>
+                                            <div><strong>GREEN LED (GPIO 18)</strong><div id="realGreenTxt" class="muted-text">Unverified (Not Connected)</div></div>
+                                        </div>
+                                        <div class="led-box">
+                                            <span id="realRedLed" class="led led-red"></span>
+                                            <div><strong>RED LED (GPIO 19)</strong><div id="realRedTxt" class="muted-text">Unverified (Not Connected)</div></div>
+                                        </div>
+                                        <div class="led-box">
+                                            <span id="realBuzzerLed" class="led led-red"></span>
+                                            <div><strong>ACTIVE BUZZER (GPIO 23)</strong><div id="realBuzzerTxt" class="muted-text">Unverified (Not Connected)</div></div>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="telemetry-grid">
                                     <div><span class="mini-label">REAL CONNECTION</span><div id="realEspConnVal" class="mini-value">NOT AVAILABLE</div></div>
-                                    <div><span class="mini-label">SERIAL PORT</span><div id="realEspPortVal" class="mini-value">Not Connected</div></div>
+                                    <div><span class="mini-label">ESP32 IP / PORT</span><div id="realEspPortVal" class="mini-value">Not Connected</div></div>
                                     <div><span class="mini-label">LAST COMMAND</span><div id="realEspCmdVal" class="mini-value">None</div></div>
                                     <div><span class="mini-label">LAST HARDWARE ACK</span><div id="realEspAckVal" class="mini-value">None</div></div>
                                 </div>
                                 <div class="btn-row" style="margin-top:10px;">
-                                    <button id="realSerialConnectBtn" class="btn btn-primary btn-sm admin-only">Connect USB ESP32 (Web Serial)</button>
-                                    <button id="realSerialDisconnectBtn" class="btn btn-secondary btn-sm admin-only" disabled>Disconnect</button>
-                                </div>
-                                <div class="btn-row" style="margin-top:8px;">
-                                    <button id="realSafeBtn" class="btn btn-success btn-sm admin-only" disabled>Send Real SAFE</button>
-                                    <button id="realAlertBtn" class="btn btn-danger btn-sm admin-only" disabled>Send Real ALERT</button>
-                                    <button id="realStatusBtn" class="btn btn-outline btn-sm admin-only" disabled>Query Real STATUS</button>
+                                    <button id="realSafeBtn" class="btn btn-success btn-sm admin-only" disabled>Manual SAFE (Green LED)</button>
+                                    <button id="realAlertBtn" class="btn btn-danger btn-sm admin-only" disabled>Manual ALERT (Red LED + Buzzer ON)</button>
+                                    <button id="realStatusBtn" class="btn btn-outline btn-sm admin-only" disabled>Real PING / STATUS</button>
                                 </div>
                                 <p id="realEspFeedback" class="muted-text" style="font-size:0.78rem;margin-top:6px;"></p>
-                                <h4 class="sub-heading">Real Hardware Serial Log</h4>
+                                <h4 class="sub-heading">Real Hardware TCP / Serial Log</h4>
                                 <pre id="realEspLog" class="code-console"></pre>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Live 30-Second Hotspot Monitor & 1-Click Authorize (Active when Physical ESP32 Bridge Connected) -->
+                    <div id="hwHotspotCard" class="card hidden">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>Live 30-Second Hotspot Device Monitor (Samsung Hotspot LAN)</h2>
+                                <p id="hwScanMsg" class="muted-text">Scanning hotspot every 30 seconds for unregistered devices...</p>
+                            </div>
+                            <div class="btn-row">
+                                <span id="hwAutoScanBadge" class="badge badge-green">AUTO-SCAN: 30s</span>
+                                <button id="hwToggleScanBtn" class="btn btn-secondary btn-sm admin-only">Toggle 30s Auto-Scan</button>
+                                <button id="hwScanNowBtn" class="btn btn-primary btn-sm admin-only">Scan Hotspot Now</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table compact">
+                                <thead>
+                                    <tr><th>IP Address</th><th>Hostname</th><th>MAC / ARP</th><th>Registry</th><th>Status</th><th>Action</th></tr>
+                                </thead>
+                                <tbody id="hwHotspotTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Live ESP32 Hardware Command & ACK Audit (MySQL esp32_command_logs) -->
+                    <div id="hwCmdHistoryCard" class="card hidden">
+                        <div class="card-header">
+                            <h2>Real ESP32 Command &amp; Hardware ACK Audit</h2>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table compact">
+                                <thead>
+                                    <tr><th>ID</th><th>Command</th><th>Trigger</th><th>Status</th><th>ESP32 ACK</th><th>GPIO 19/18/23</th><th>Latency</th><th>Sent At</th></tr>
+                                </thead>
+                                <tbody id="hwCmdHistoryBody"></tbody>
+                            </table>
                         </div>
                     </div>
 
@@ -1085,7 +1178,7 @@
     <div id="toast" class="toast hidden" role="alert"></div>
 
     <script src="./db.js?v=1"></script>
-    <script src="./service.js?v=1"></script>
-    <script src="./app.js?v=13"></script>
+    <script src="./service.js?v=2"></script>
+    <script src="./app.js?v=14"></script>
 </body>
 </html>

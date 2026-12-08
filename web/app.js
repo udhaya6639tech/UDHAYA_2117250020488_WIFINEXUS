@@ -239,17 +239,30 @@
     function renderChrome(s) {
         const online = s.browserNetwork.online;
         const dbReady = s.dbStatus.available && s.dbStatus.open;
-        const realEsp = s.runtime.serial.connected;
+        const hb = s.runtime.hwBridge;
+        const hwEspConnected = Boolean(hb && hb.connected && hb.esp32 && hb.esp32.connected);
+        const hwAlertOn = Boolean(hwEspConnected && hb.esp32.confirmedAlertActive === true);
+        const realEsp = hwEspConnected || s.runtime.serial.connected;
 
-        setText("sidebarModeText", "GITHUB PAGES · LOCAL");
+        setText("sidebarModeText", hb && hb.connected ? "LOCAL + LIVE ESP32" : "GITHUB PAGES · LOCAL");
         setText("sidebarDbText", dbReady ? "IndexedDB: READY" : "IndexedDB: UNAVAILABLE");
         setText("sidebarUserText", s.session ? `${s.session.username} (${s.session.role})` : "Not signed in");
 
         setText("browserNetPill", online ? "BROWSER: ONLINE" : "BROWSER: OFFLINE");
         setClass("browserNetPill", "status-pill " + (online ? "pill-safe" : "pill-alert"));
 
-        setText("hwPill", realEsp ? "REAL ESP32: CONNECTED (SERIAL)" : "REAL ESP32: NOT AVAILABLE");
-        setClass("hwPill", "status-pill " + (realEsp ? "pill-live" : "pill-demo"));
+        if (hwEspConnected) {
+            setText("hwPill", hwAlertOn
+                ? `REAL ESP32 (${hb.esp32.esp32Ip}): ALERT + BUZZER`
+                : `REAL ESP32 (${hb.esp32.esp32Ip}): SAFE`);
+            setClass("hwPill", "status-pill " + (hwAlertOn ? "pill-alert" : "pill-live"));
+        } else if (s.runtime.serial.connected) {
+            setText("hwPill", "REAL ESP32: CONNECTED (SERIAL)");
+            setClass("hwPill", "status-pill pill-live");
+        } else {
+            setText("hwPill", "REAL ESP32: NOT AVAILABLE");
+            setClass("hwPill", "status-pill pill-demo");
+        }
 
         setText("authDbBadge", dbReady ? "INDEXEDDB: READY" : "INDEXEDDB: ERROR");
         setClass("authDbBadge", "badge " + (dbReady ? "badge-green" : "badge-danger"));
@@ -257,12 +270,17 @@
         setClass("authNetBadge", "badge " + (online ? "badge-cyan" : "badge-danger"));
         setText("authEspBadge", realEsp ? "REAL ESP32: CONNECTED" : "REAL ESP32: NOT AVAILABLE");
 
+        const hwOpenAlerts = (hb && hb.connected && Array.isArray(hb.alerts))
+            ? hb.alerts.filter((a) => a.status === "Unresolved").length
+            : 0;
+        const totalOpenAlerts = s.overview.openAlerts + hwOpenAlerts;
+
         setText("navRiskBadge", s.overview.totalDevices > 0 ? `${s.overview.overallRiskPct}%` : "0%");
         setClass("navRiskBadge", "badge " + badgeForRisk(s.overview.riskCategory));
         setText("navHotspotBadge", String(s.overview.hotspotInventoryCount));
         setText("navDevicesBadge", String(s.overview.totalDevices));
-        setText("navAlertBadge", String(s.overview.openAlerts));
-        setClass("navAlertBadge", "badge " + (s.overview.openAlerts > 0 ? "badge-danger" : "badge-green"));
+        setText("navAlertBadge", String(totalOpenAlerts));
+        setClass("navAlertBadge", "badge " + (totalOpenAlerts > 0 ? "badge-danger" : "badge-green"));
 
         if (s.session) {
             const minsLeft = Math.max(0, Math.ceil((s.session.expiresAt - Date.now()) / 60000));
@@ -491,6 +509,32 @@
                 </td>
             </tr>
         `).join("") || '<tr><td colspan="8" class="muted-text">No security alerts match the current filter.</td></tr>');
+
+        // Render Live Physical Hotspot & ESP32 Security Alerts if Hardware Bridge is connected
+        const hb = s.runtime.hwBridge;
+        const hwActive = Boolean(hb && hb.connected);
+        toggleClass("hwAlertsCard", "hidden", !hwActive);
+        if (hwActive) {
+            const hwAlerts = hb.alerts || [];
+            const openCnt = hwAlerts.filter((a) => a.status === "Unresolved").length;
+            setText("hwAlertsOpenBadge", `${openCnt} OPEN`);
+            setClass("hwAlertsOpenBadge", "badge " + (openCnt > 0 ? "badge-danger" : "badge-green"));
+            setHtml("hwAlertsTableBody", hwAlerts.slice(0, 30).map((a) => `
+                <tr>
+                    <td>#${esc(a.alertId)}</td>
+                    <td><code>${esc(a.deviceIp)}</code></td>
+                    <td><span class="badge ${a.alertType === "SAFE" ? "badge-green" : "badge-danger"}">${esc(a.alertType)}</span></td>
+                    <td>${esc(a.description)}</td>
+                    <td><span class="badge ${a.status === "Resolved" ? "badge-green" : "badge-danger"}">${esc(a.status)}</span></td>
+                    <td>${esc(a.alertTime)}</td>
+                    <td>
+                        ${a.status === "Unresolved"
+                            ? `<button class="btn btn-success btn-sm" data-hw-resolve="${esc(a.alertId)}" ${admin ? "" : "disabled"}>Resolve</button>`
+                            : '<span class="muted-text">Resolved</span>'}
+                    </td>
+                </tr>
+            `).join("") || '<tr><td colspan="7" class="muted-text">No physical hotspot/ESP32 alerts recorded in local MySQL.</td></tr>');
+        }
     }
 
     function renderRuntime(s) {
@@ -537,21 +581,128 @@
         setText("demoBuzzerTxt", demo.buzzerActive ? "ON (DEMONSTRATION preview — NOT physical buzzer)" : "OFF (DEMONSTRATION)");
         setText("demoEspLog", demo.events.length ? demo.events.join("\n") : "[DEMONSTRATION] No simulated events yet. Click a [DEMO] button above to preview.");
 
-        // Mode B: Real Hardware (Web Serial)
-        setText("espRealStatusBadge", ser.connected ? "REAL ESP32: CONNECTED (WEB SERIAL)" : "REAL ESP32 CONNECTION: NOT AVAILABLE");
-        setClass("espRealStatusBadge", "badge " + (ser.connected ? "badge-green" : "badge-danger"));
-        setText("serialApiBadge", ser.supported ? "WEB SERIAL SUPPORTED" : "WEB SERIAL NOT SUPPORTED");
-        setClass("serialApiBadge", "badge " + (ser.supported ? "badge-cyan" : "badge-amber"));
-        setText("realEspConnVal", ser.connected ? "CONNECTED (WEB SERIAL)" : "NOT AVAILABLE");
-        setText("realEspPortVal", ser.portLabel);
-        setText("realEspCmdVal", ser.lastCommand);
-        setText("realEspAckVal", ser.lastAck);
-        setDisabled("realSerialConnectBtn", !admin || !ser.supported || ser.connected);
-        setDisabled("realSerialDisconnectBtn", !admin || !ser.connected);
-        setDisabled("realSafeBtn", !admin || !ser.connected);
-        setDisabled("realAlertBtn", !admin || !ser.connected);
-        setDisabled("realStatusBtn", !admin || !ser.connected);
-        setText("realEspLog", ser.events.length ? ser.events.join("\n") : "REAL ESP32 CONNECTION: NOT AVAILABLE. Connect a USB-serial ESP32 to send verified hardware commands.");
+        // Mode B: Real Hardware (Local Java ESP32 Bridge OR Web Serial)
+        const hb = s.runtime.hwBridge;
+        const bridgeUp = Boolean(hb && hb.connected);
+        const esp = bridgeUp ? hb.esp32 : null;
+        const hwEspUp = Boolean(esp && esp.connected);
+        const serialUp = Boolean(ser.connected);
+        const anyRealUp = hwEspUp || serialUp;
+
+        setDisabled("hwBridgeConnectBtn", !admin || bridgeUp);
+        setDisabled("hwBridgeDisconnectBtn", !admin || !bridgeUp);
+        setDisabled("realSerialConnectBtn", !admin || !ser.supported || serialUp);
+        toggleClass("realSerialDisconnectBtn", "hidden", !serialUp);
+
+        if (hwEspUp) {
+            const confirmedAlert = esp.confirmedAlertActive === true;
+            const confirmedSafe = esp.confirmedAlertActive === false;
+            setText("espRealStatusBadge", `REAL ESP32: CONNECTED (${esp.esp32Ip})`);
+            setClass("espRealStatusBadge", "badge badge-green");
+            setText("serialApiBadge", `TCP :${esp.port || 5000} · ${esp.lastCommandStatus || "ONLINE"}`);
+            setClass("serialApiBadge", "badge badge-green");
+            setText("realOledWifi", `WIFI: CONNECTED (${esp.esp32Ip})`);
+            setText("realOledStatus", confirmedAlert ? "STATUS: ALERT (ACK)" : (confirmedSafe ? "STATUS: SAFE (ACK)" : `STATUS: ${esp.lastCommandStatus || "SYNCING"}`));
+            setClass("realOledStatus", "oled-line oled-status" + (confirmedAlert ? " alert" : ""));
+            toggleClass("realGreenLed", "on", confirmedSafe);
+            toggleClass("realRedLed", "on", confirmedAlert);
+            toggleClass("realBuzzerLed", "on", confirmedAlert);
+            setText("realGreenTxt", confirmedSafe ? "ON – Confirmed by ESP32 (ACK:SAFE)" : "OFF – Alert Active");
+            setText("realRedTxt", confirmedAlert ? "ON – Confirmed by ESP32 (ACK:ALERT)" : "OFF – Network Safe");
+            setText("realBuzzerTxt", confirmedAlert ? "ON – Physical Buzzer Sounding (Authorize or Resolve alerts to silence)" : "OFF – Silenced (ACK:SAFE)");
+            setText("realEspConnVal", "CONNECTED (PHYSICAL ESP32)");
+            setText("realEspPortVal", `${esp.esp32Ip} (TCP :${esp.port || 5000})`);
+            setText("realEspCmdVal", esp.lastCommand || "None");
+            setText("realEspAckVal", esp.lastAckMessage && esp.lastAckMessage !== "None" ? `${esp.lastAckMessage} (${esp.lastAckTime || "-"})` : "Awaiting ACK");
+            setText("realEspLog", (esp.events && esp.events.length) ? esp.events.join("\n") : "Connected to physical ESP32.");
+        } else if (serialUp) {
+            setText("espRealStatusBadge", "REAL ESP32: CONNECTED (WEB SERIAL)");
+            setClass("espRealStatusBadge", "badge badge-green");
+            setText("serialApiBadge", "WEB SERIAL CONNECTED");
+            setClass("serialApiBadge", "badge badge-cyan");
+            setText("realOledWifi", "USB SERIAL: CONNECTED");
+            setText("realOledStatus", `STATUS: ${ser.confirmedState || "UNVERIFIED"}`);
+            toggleClass("realGreenLed", "on", ser.confirmedState === "SAFE");
+            toggleClass("realRedLed", "on", ser.confirmedState === "ALERT");
+            toggleClass("realBuzzerLed", "on", ser.confirmedState === "ALERT");
+            setText("realEspConnVal", "CONNECTED (WEB SERIAL)");
+            setText("realEspPortVal", ser.portLabel);
+            setText("realEspCmdVal", ser.lastCommand);
+            setText("realEspAckVal", ser.lastAck);
+            setText("realEspLog", ser.events.length ? ser.events.join("\n") : "Web Serial connected.");
+        } else {
+            setText("espRealStatusBadge", bridgeUp ? "REAL ESP32: WAITING ON TCP :5000" : "REAL ESP32 CONNECTION: NOT AVAILABLE");
+            setClass("espRealStatusBadge", "badge " + (bridgeUp ? "badge-amber" : "badge-danger"));
+            setText("serialApiBadge", bridgeUp ? "BRIDGE ONLINE · ESP32 OFFLINE" : "DISCONNECTED");
+            setClass("serialApiBadge", "badge " + (bridgeUp ? "badge-amber" : "badge-muted"));
+            setText("realOledWifi", "ESP32: DISCONNECTED");
+            setText("realOledStatus", "STATUS: OFFLINE");
+            setClass("realOledStatus", "oled-line oled-status alert");
+            toggleClass("realGreenLed", "on", false);
+            toggleClass("realRedLed", "on", false);
+            toggleClass("realBuzzerLed", "on", false);
+            setText("realGreenTxt", "Unverified (ESP32 Disconnected)");
+            setText("realRedTxt", "Unverified (ESP32 Disconnected)");
+            setText("realBuzzerTxt", "Unverified (ESP32 Disconnected)");
+            setText("realEspConnVal", bridgeUp ? "WAITING FOR ESP32" : "NOT AVAILABLE");
+            setText("realEspPortVal", bridgeUp ? "TCP :5000 Listening" : "Not Connected");
+            setText("realEspCmdVal", esp ? (esp.lastCommand || "None") : "None");
+            setText("realEspAckVal", "None");
+            setText("realEspLog", (esp && esp.events && esp.events.length) ? esp.events.join("\n") : "REAL ESP32 CONNECTION: NOT AVAILABLE. Enter your local admin login above and click 'Connect Physical ESP32 & 30s Monitor'.");
+        }
+
+        setDisabled("realSafeBtn", !admin || !anyRealUp);
+        setDisabled("realAlertBtn", !admin || !anyRealUp);
+        setDisabled("realStatusBtn", !admin || !anyRealUp);
+
+        // Render Live 30s Hotspot Monitor & Command ACK History when bridge is connected
+        toggleClass("hwHotspotCard", "hidden", !bridgeUp);
+        toggleClass("hwCmdHistoryCard", "hidden", !bridgeUp);
+        if (bridgeUp && hb.network) {
+            const net = hb.network;
+            const autoOn = Boolean(net.autoScanRunning);
+            setText("hwAutoScanBadge", autoOn ? `AUTO-SCAN: ON (Every ${net.autoScanIntervalSeconds || 30}s)` : "AUTO-SCAN: PAUSED");
+            setClass("hwAutoScanBadge", "badge " + (autoOn ? "badge-green" : "badge-amber"));
+            setText("hwToggleScanBtn", autoOn ? "Pause 30s Auto-Scan" : "Start 30s Auto-Scan");
+            setText("hwScanMsg", `${net.lastMessage || "Waiting for scan..."} | Subnet: ${net.scanSubnet || "-"} | Gateway: ${net.gatewayIp || "-"} | Last scan: ${net.lastTimestamp || "-"}`);
+            setHtml("hwHotspotTableBody", (net.detected || []).map((d) => {
+                const st = String(d.authorizationStatus || "");
+                const upper = st.toUpperCase();
+                const isUnregOrUnauth = upper.includes("UNREGISTERED") || upper.includes("UNAUTHORIZED");
+                const isSafe = d.registered && upper.includes("AUTHORIZED") && !upper.includes("UNAUTHORIZED");
+                const badgeCls = isUnregOrUnauth ? "badge-danger" : (isSafe ? "badge-green" : "badge-cyan");
+                const label = isSafe ? "SAFE (Authorized)" : (isUnregOrUnauth ? "UNAUTHORIZED (Red LED + Buzzer)" : st);
+                const cleanMac = String(d.macAddress || "").replace(/\s*\(.*\)$/, "").trim();
+                return `
+                    <tr>
+                        <td><code>${esc(d.ipAddress)}</code></td>
+                        <td>${esc(d.hostname || "-")}</td>
+                        <td><code>${esc(d.macAddress || "-")}</code></td>
+                        <td><span class="badge ${d.registered ? "badge-green" : "badge-danger"}">${d.registered ? "Registered" : "Unregistered"}</span></td>
+                        <td><span class="badge ${badgeCls}">${esc(label)}</span></td>
+                        <td>
+                            ${isUnregOrUnauth
+                                ? `<button class="btn btn-success btn-sm" data-hw-auth-ip="${esc(d.ipAddress)}" data-hw-auth-mac="${esc(cleanMac)}" data-hw-auth-host="${esc(d.hostname || "")}" ${admin ? "" : "disabled"}>Authorize</button>`
+                                : '<span class="muted-text">-</span>'}
+                        </td>
+                    </tr>
+                `;
+            }).join("") || '<tr><td colspan="6" class="muted-text">No live hotspot hosts reported yet. Click Scan Hotspot Now.</td></tr>');
+        }
+        if (bridgeUp && esp && Array.isArray(esp.commandHistory)) {
+            setHtml("hwCmdHistoryBody", esp.commandHistory.slice(0, 20).map((c) => `
+                <tr>
+                    <td>#${esc(c.commandId)}</td>
+                    <td><strong>${esc(c.command)}</strong></td>
+                    <td>${esc(c.triggerSource)}</td>
+                    <td><span class="badge ${c.deliveryStatus === "ACKNOWLEDGED" ? "badge-green" : "badge-danger"}">${esc(c.deliveryStatus)}</span></td>
+                    <td><code>${esc(c.ackMessage || "-")}</code></td>
+                    <td><code>R:${esc(c.redLedState)} / G:${esc(c.greenLedState)} / B:${esc(c.buzzerState)}</code></td>
+                    <td>${c.latencyMs !== null && c.latencyMs !== undefined ? `${esc(c.latencyMs)} ms` : "-"}</td>
+                    <td>${esc(c.sentAt)}</td>
+                </tr>
+            `).join("") || '<tr><td colspan="8" class="muted-text">No ESP32 commands logged yet.</td></tr>');
+        }
 
         // Config form
         setValue("espCfgName", cfg.deviceName || "ESP32-WROOM-32 Security Indicator");
@@ -1013,6 +1164,53 @@
                 await refreshAndRender();
             } catch (err) { showToast(err.message); }
         });
+        onEvent("hwBridgeConnectForm", "submit", async (e) => {
+            e.preventDefault();
+            setText("realEspFeedback", "Connecting to local WIFINEXUS ESP32 & 30s Hotspot Monitor service...");
+            try {
+                await SVC.connectHardwareBridge(
+                    $("hwBridgeUrlInput").value,
+                    $("hwBridgeUserInput").value,
+                    $("hwBridgePassInput").value
+                );
+                setValue("hwBridgePassInput", "");
+                setText("realEspFeedback", "Connected to physical ESP32 & 30-second hotspot monitor!");
+                showToast("Connected physical ESP32 & 30s hotspot monitor.");
+                await refreshAndRender();
+            } catch (err) {
+                setText("realEspFeedback", `Connection failed: ${err.message}`);
+                showToast(`Hardware bridge failed: ${err.message}`);
+            }
+        });
+        onEvent("hwBridgeDisconnectBtn", "click", async () => {
+            SVC.disconnectHardwareBridge();
+            setText("realEspFeedback", "Disconnected local hardware bridge.");
+            showToast("Disconnected local hardware bridge.");
+            await refreshAndRender();
+        });
+        onEvent("hwScanNowBtn", "click", async () => {
+            setText("hwScanMsg", "Running live Nmap + ARP hotspot scan...");
+            try {
+                await SVC.triggerHardwareScan();
+                showToast("Live hotspot scan completed.");
+                await refreshAndRender();
+            } catch (err) { showToast(`Scan failed: ${err.message}`); }
+        });
+        onEvent("hwToggleScanBtn", "click", async () => {
+            try {
+                const running = Boolean(SVC.runtime.hwBridge.network && SVC.runtime.hwBridge.network.autoScanRunning);
+                await SVC.toggleHardwareAutoScan(!running);
+                showToast(!running ? "30-second hotspot auto-scan started." : "30-second hotspot auto-scan paused.");
+                await refreshAndRender();
+            } catch (err) { showToast(err.message); }
+        });
+        onEvent("hwResolveAllBtn", "click", async () => {
+            try {
+                const res = await SVC.resolveAllHardwareAlerts();
+                showToast(`Resolved ${res.resolvedCount || 0} alert(s). ESP32 -> ${res.globalSafe ? "GREEN LED (SAFE, Buzzer OFF)" : "ALERT"}`);
+                await refreshAndRender();
+            } catch (err) { showToast(err.message); }
+        });
         onEvent("realSerialConnectBtn", "click", async () => {
             try {
                 const baud = $("espCfgBaud") ? $("espCfgBaud").value : 115200;
@@ -1030,15 +1228,22 @@
             setText("realEspFeedback", "Disconnected Web Serial port.");
             await refreshAndRender();
         });
-        [["realSafeBtn", "SAFE"], ["realAlertBtn", "ALERT"], ["realStatusBtn", "STATUS"]].forEach(([id, cmd]) => {
+        [["realSafeBtn", "SAFE"], ["realAlertBtn", "ALERT"], ["realStatusBtn", "PING"]].forEach(([id, cmd]) => {
             onEvent(id, "click", async () => {
-                setText("realEspFeedback", `Sending ${cmd} over Web Serial and awaiting real ESP32 ACK...`);
+                setText("realEspFeedback", `Sending ${cmd} to physical ESP32 and awaiting hardware ACK...`);
                 try {
-                    const r = await SVC.sendRealEsp32SerialCommand(cmd);
-                    setText("realEspFeedback", `CONFIRMED (${r.latencyMs}ms): ${r.ackLine}`);
-                    showToast(`Real ESP32 confirmed ${cmd}: ${r.ackLine}`);
+                    if (SVC.runtime.hwBridge.connected) {
+                        const r = await SVC.sendHardwareEsp32Command(cmd);
+                        setText("realEspFeedback", `CONFIRMED (${r.latencyMs ?? 0}ms): ${r.ackMessage || r.deliveryStatus} on ESP32 (${r.esp32Ip || "-"})`);
+                        showToast(`Physical ESP32 confirmed ${cmd}: ${r.ackMessage || "ACK"}`);
+                    } else {
+                        const wire = cmd === "PING" ? "STATUS" : cmd;
+                        const r = await SVC.sendRealEsp32SerialCommand(wire);
+                        setText("realEspFeedback", `CONFIRMED (${r.latencyMs}ms): ${r.ackLine}`);
+                        showToast(`Real ESP32 confirmed ${cmd}: ${r.ackLine}`);
+                    }
                 } catch (err) {
-                    setText("realEspFeedback", `Not confirmed: ${err.message}`);
+                    setText("realEspFeedback", `Not confirmed / Refused: ${err.message}`);
                     showToast(err.message);
                 }
                 await refreshAndRender();
@@ -1239,6 +1444,30 @@
                 return;
             }
 
+            const hwAuthBtn = e.target.closest("[data-hw-auth-ip]");
+            if (hwAuthBtn) {
+                try {
+                    const res = await SVC.authorizeHardwareHost(
+                        hwAuthBtn.dataset.hwAuthIp,
+                        hwAuthBtn.dataset.hwAuthMac,
+                        hwAuthBtn.dataset.hwAuthHost
+                    );
+                    showToast(`Authorized ${res.deviceName} (${res.ipAddress}). ESP32 -> ${res.globalSafe ? "GREEN LED (SAFE)" : "ALERT (other open alerts remain)"}`);
+                    await refreshAndRender();
+                } catch (err) { showToast(err.message); }
+                return;
+            }
+
+            const hwResBtn = e.target.closest("[data-hw-resolve]");
+            if (hwResBtn) {
+                try {
+                    const res = await SVC.resolveHardwareAlert(hwResBtn.dataset.hwResolve);
+                    showToast(`Resolved Alert #${res.alertId}. ESP32 -> ${res.globalSafe ? "GREEN LED (SAFE, Buzzer OFF)" : "ALERT (other open alerts remain)"}`);
+                    await refreshAndRender();
+                } catch (err) { showToast(err.message); }
+                return;
+            }
+
             const accBtn = e.target.closest("[data-acc-action]");
             if (accBtn) {
                 const act = accBtn.dataset.accAction;
@@ -1283,6 +1512,16 @@
             showToast(`Local storage initialization issue: ${err.message}`);
         }
         await refreshAndRender();
+
+        // Poll live physical ESP32 + 30s hotspot scan + hardware alerts every 5s ONLY when user connected the hardware bridge
+        setInterval(async () => {
+            if (SVC.runtime.hwBridge.connected && SVC.getSession()) {
+                try {
+                    await SVC.syncHardwareBridge();
+                    renderAll();
+                } catch (_) {}
+            }
+        }, 5000);
 
         // Check session expiration every 30s
         setInterval(() => {
