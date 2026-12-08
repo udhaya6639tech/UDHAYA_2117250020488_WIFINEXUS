@@ -1187,7 +1187,10 @@
         $("kpiConnSub").textContent = `${o.serverConnections ?? 0} TCP server connection logs`;
 
         const espConnected = Boolean(o.esp32Connected);
-        const safe = Boolean(o.globalSafe);
+        const lastCmdUpper = String(o.lastCommand || "").trim().toUpperCase();
+        const hwSafe = lastCmdUpper.startsWith("ALERT")
+            ? false
+            : (lastCmdUpper.startsWith("SAFE") ? true : Boolean(o.globalSafe));
         if (!espConnected) {
             $("kpiEspState").textContent = o.databaseConnected ? "DB OK · ESP OFF" : "DB OFFLINE";
             $("kpiEspState").style.color = o.databaseConnected ? "var(--amber)" : "var(--red)";
@@ -1195,9 +1198,9 @@
                 ? `MySQL ${o.databaseLatencyMs}ms · Bridge offline`
                 : `MySQL ${o.databaseLatencyMs}ms · ESP32 offline`;
         } else {
-            $("kpiEspState").textContent = safe ? "ESP32 SAFE" : "ESP32 ALERT";
-            $("kpiEspState").style.color = safe ? "var(--green)" : "var(--red)";
-            $("kpiEspSub").textContent = `${o.esp32Ip} · ${safe ? "Green LED ON" : "Red LED ON"}`;
+            $("kpiEspState").textContent = hwSafe ? "ESP32 SAFE" : "ESP32 ALERT";
+            $("kpiEspState").style.color = hwSafe ? "var(--green)" : "var(--red)";
+            $("kpiEspSub").textContent = `${o.esp32Ip} · ${hwSafe ? "Green LED ON" : "Red LED ON"}`;
         }
 
         $("overviewApBadge").textContent = o.apSupportsEnforcement ? o.apMode : "MONITORING ONLY";
@@ -1213,10 +1216,10 @@
                 ? "Cloud dashboard & MySQL run independently 24/7. Start ./start-laptop-bridge.sh to relay physical ESP32 LEDs."
                 : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED state is unverified until ESP32 connects.`;
         } else {
-            $("overviewLedLabel").textContent = safe ? "GREEN LED ON (CONNECTED)" : "RED LED ON (ALERT)";
-            $("overviewLedLabel").className = "badge " + (safe ? "badge-green" : "badge-danger");
-            $("overviewGreenLed").classList.toggle("on", safe);
-            $("overviewRedLed").classList.toggle("on", !safe);
+            $("overviewLedLabel").textContent = hwSafe ? "GREEN LED ON (CONNECTED)" : "RED LED ON (ALERT)";
+            $("overviewLedLabel").className = "badge " + (hwSafe ? "badge-green" : "badge-danger");
+            $("overviewGreenLed").classList.toggle("on", hwSafe);
+            $("overviewRedLed").classList.toggle("on", !hwSafe);
             $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last heartbeat: ${o.lastHeartbeat || "Never"} | Last command: ${o.lastCommand || "None"}`;
         }
 
@@ -1659,7 +1662,10 @@
         const esp = state.esp32;
         if (!esp) return;
         const connected = Boolean(esp.connected);
-        const safe = Boolean(esp.globalSafe);
+        const lastCmdUpper = String(esp.lastCommand || "").trim().toUpperCase();
+        const safe = lastCmdUpper.startsWith("ALERT")
+            ? false
+            : (lastCmdUpper.startsWith("SAFE") ? true : Boolean(esp.globalSafe));
 
         if (esp.cloudMode) {
             $("espBridgeBadge").textContent = esp.bridgeConnected ? `BRIDGE: CONNECTED (${esp.bridgeHost})` : "BRIDGE: OFFLINE";
