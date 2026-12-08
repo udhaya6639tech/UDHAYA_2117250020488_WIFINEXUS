@@ -6,6 +6,7 @@ import com.wifinexus.config.AppConfig;
 import com.wifinexus.config.AppLogger;
 import com.wifinexus.database.DatabaseConnection;
 import com.wifinexus.database.SecurityAlertManager;
+import com.wifinexus.network.BridgeRelayState;
 import com.wifinexus.network.NetworkDeviceScanner;
 import com.wifinexus.network.WifinexusTcpServer;
 
@@ -264,10 +265,19 @@ public final class NetworkRiskEngine {
             dbConnected = false;
         }
 
-        boolean esp32Connected = WifinexusTcpServer.isEsp32Connected();
-        boolean tcpRunning = WifinexusTcpServer.isRunning();
+        boolean cloudMode = AppConfig.isCloudMode();
+        BridgeRelayState.BridgeTelemetry bridgeTel = (cloudMode && BridgeRelayState.isBridgeOnline())
+                ? BridgeRelayState.getLatestTelemetry() : null;
+        boolean esp32Connected = cloudMode
+                ? (bridgeTel != null && bridgeTel.esp32Connected)
+                : WifinexusTcpServer.isEsp32Connected();
+        boolean tcpRunning = cloudMode
+                ? (bridgeTel != null && bridgeTel.tcpServerRunning)
+                : WifinexusTcpServer.isRunning();
         NetworkAccessController controller = AccessControlService.getController();
-        boolean apSupportsBlocking = controller != null && controller.supportsRealEnforcement();
+        boolean apSupportsBlocking = (cloudMode && bridgeTel != null)
+                ? bridgeTel.apSupportsEnforcement
+                : (controller != null && controller.supportsRealEnforcement());
 
         // Missing data guard: NEVER fake SAFE when MySQL is unavailable
         if (!dbConnected) {
@@ -283,13 +293,35 @@ public final class NetworkRiskEngine {
             );
         }
 
-        // Count unregistered hosts from latest Nmap scan & live authoritative hotspot unauthorized clients
+        // Count unregistered hosts from latest Nmap scan (local or bridge) & live authoritative hotspot unauthorized clients
         Set<String> unregisteredIps = new LinkedHashSet<>();
         NetworkDeviceScanner.ScanResult scan = NetworkDeviceScanner.getLastScanResult();
+        boolean hasScanData = scan != null;
         if (scan != null && scan.detectedDevices != null) {
             for (NetworkDeviceScanner.DetectedDevice d : scan.detectedDevices) {
                 if (!d.isLocalHost && !d.isGateway && !d.registered && d.ipAddress != null) {
                     unregisteredIps.add(d.ipAddress);
+                }
+            }
+        }
+        if (cloudMode) {
+            BridgeRelayState.BridgeScanSnapshot bridgeScan = BridgeRelayState.getLatestScanSnapshot();
+            if (bridgeScan != null) {
+                hasScanData = true;
+                Set<String> knownRegIps = new LinkedHashSet<>();
+                if (deviceProfiles != null) {
+                    for (DeviceRiskEvaluator.DeviceRiskProfile p : deviceProfiles) {
+                        if (p.registered && p.ipAddress != null) {
+                            knownRegIps.add(p.ipAddress);
+                        }
+                    }
+                }
+                for (BridgeRelayState.BridgeScanHost h : bridgeScan.hosts) {
+                    if (h.ipAddress != null && !h.ipAddress.equals(bridgeScan.localIp)
+                            && !h.ipAddress.equals(bridgeScan.gatewayIp)
+                            && !knownRegIps.contains(h.ipAddress)) {
+                        unregisteredIps.add(h.ipAddress);
+                    }
                 }
             }
         }
@@ -302,7 +334,7 @@ public final class NetworkRiskEngine {
 
         // Also check if zero devices and zero telemetry logs exist at all
         int totalSamples = behaviourReport != null ? behaviourReport.totalTelemetrySamples : 0;
-        if (registeredCount == 0 && totalSamples == 0 && scan == null) {
+        if (registeredCount == 0 && totalSamples == 0 && !hasScanData) {
             return new NetworkRiskAssessment(
                     false, -1.0, CLASS_INSUFFICIENT, CLASS_INSUFFICIENT,
                     List.of(), 0, 0, 0, 0, 0, 0,
@@ -393,7 +425,7 @@ public final class NetworkRiskEngine {
             healthRaw += 20.0;
             healthIssues.add("AP blocking unavailable (Monitoring Only)");
         }
-        if (scan == null) {
+        if (!hasScanData) {
             healthRaw += 10.0;
             healthIssues.add("No Nmap subnet scan run this session");
         }
@@ -419,7 +451,7 @@ public final class NetworkRiskEngine {
         String classification = classifyRisk(finalRisk);
 
         // Compute honest Data Confidence based on active telemetry feeds
-        String confidence = computeDataConfidence(dbConnected, registeredCount, totalSamples, scan != null, esp32Connected);
+        String confidence = computeDataConfidence(dbConnected, registeredCount, totalSamples, hasScanData, esp32Connected);
 
         // Identify top contributor for concise summary
         RiskContributor top = contributors.get(0);

@@ -4,21 +4,27 @@
 # OUTBOUND over HTTPS to your cloud-hosted WIFINEXUS Java backend.
 #
 # Usage:
-#   export WIFINEXUS_CLOUD_URL="https://your-wifinexus-backend.up.railway.app"
-#   export WIFINEXUS_BRIDGE_TOKEN="<same token set in Railway/Render>"
+#   export WIFINEXUS_CLOUD_URL="https://wifinexus-backend.onrender.com"
+#   export WIFINEXUS_BRIDGE_TOKEN="<same token set in Render>"
 #   ./start-laptop-bridge.sh
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-JAR_PATH="$SCRIPT_DIR/deliverables/runnable-jar/WIFINEXUS.jar"
+if [[ -f "$SCRIPT_DIR/WIFINEXUS.jar" ]]; then
+    JAR_PATH="$SCRIPT_DIR/WIFINEXUS.jar"
+elif [[ -f "$SCRIPT_DIR/deliverables/runnable-jar/WIFINEXUS.jar" ]]; then
+    JAR_PATH="$SCRIPT_DIR/deliverables/runnable-jar/WIFINEXUS.jar"
+else
+    JAR_PATH="$SCRIPT_DIR/WIFINEXUS.jar"
+fi
 
 if [[ -z "${WIFINEXUS_CLOUD_URL:-}" || -z "${WIFINEXUS_BRIDGE_TOKEN:-}" ]]; then
     echo "ERROR: Set WIFINEXUS_CLOUD_URL and WIFINEXUS_BRIDGE_TOKEN before running."
     echo ""
     echo "Example:"
-    echo "  export WIFINEXUS_CLOUD_URL=\"https://wifinexus-backend.up.railway.app\""
-    echo "  export WIFINEXUS_BRIDGE_TOKEN=\"<your-64-char-bridge-token>\""
+    echo "  export WIFINEXUS_CLOUD_URL=\"https://wifinexus-backend.onrender.com\""
+    echo "  export WIFINEXUS_BRIDGE_TOKEN=\"<your-bridge-token>\""
     echo "  ./start-laptop-bridge.sh"
     exit 1
 fi

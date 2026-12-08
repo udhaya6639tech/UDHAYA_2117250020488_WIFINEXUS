@@ -17,6 +17,21 @@ import com.wifinexus.database.EmployeeDAO;
 import com.wifinexus.database.EnforcementAuditDAO;
 import com.wifinexus.database.SecurityAlertManager;
 import com.wifinexus.database.ServerSecurityMonitor;
+import com.wifinexus.hotspot.DeviceAuthorizationMatcher;
+import com.wifinexus.hotspot.DeviceConnectionHistoryDAO;
+import com.wifinexus.hotspot.HotspotClientRepository;
+import com.wifinexus.hotspot.HotspotDeviceDiscoveryService;
+import com.wifinexus.hotspot.LiveConnectedDeviceManager;
+import com.wifinexus.hotspot.UnauthorizedDeviceResponseService;
+import com.wifinexus.intelligence.AutomaticDefenseEngine;
+import com.wifinexus.intelligence.DeviceRiskEvaluator;
+import com.wifinexus.intelligence.NetworkBehaviourAnalyzer;
+import com.wifinexus.intelligence.NetworkRiskEngine;
+import com.wifinexus.intelligence.NetworkSafetyCalculator;
+import com.wifinexus.intelligence.NetworkSecurityHistory;
+import com.wifinexus.intelligence.NetworkSecurityMonitor;
+import com.wifinexus.intelligence.SecurityRecommendationEngine;
+import com.wifinexus.intelligence.ThreatImpactCalculator;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -30,6 +45,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -115,9 +131,15 @@ public final class WifinexusWebApiServer {
             server.createContext("/api/bridge/sync", WifinexusWebApiServer::handleBridgeSync);
             server.createContext("/api/bridge/command-result", WifinexusWebApiServer::handleBridgeCommandResult);
             server.createContext("/api/bridge/scan-report", WifinexusWebApiServer::handleBridgeScanReport);
+            server.createContext("/api/bridge/hotspot-sync", WifinexusWebApiServer::handleBridgeHotspotSync);
 
-            // Authenticated operational endpoints (all 9 desktop SOC modules)
+            // Authenticated operational endpoints (all 11 desktop SOC modules)
             server.createContext("/api/overview", WifinexusWebApiServer::handleOverview);
+            server.createContext("/api/intelligence", WifinexusWebApiServer::handleIntelligence);
+            server.createContext("/api/intelligence/recalculate", WifinexusWebApiServer::handleIntelligenceRecalculate);
+            server.createContext("/api/intelligence/weights", WifinexusWebApiServer::handleIntelligenceWeights);
+            server.createContext("/api/hotspot", WifinexusWebApiServer::handleHotspot);
+            server.createContext("/api/hotspot/poll", WifinexusWebApiServer::handleHotspotPoll);
             server.createContext("/api/devices", WifinexusWebApiServer::handleDevices);
             server.createContext("/api/devices/update", WifinexusWebApiServer::handleUpdateDevice);
             server.createContext("/api/devices/delete", WifinexusWebApiServer::handleDeleteDevice);
@@ -357,7 +379,7 @@ public final class WifinexusWebApiServer {
             sendJson(ex, 404, "{\"error\":\"Endpoint not found: " + path.replace("\"", "") + "\"}");
             return;
         }
-        sendJson(ex, 200, "{\"service\":\"WIFINEXUS Cloud REST API\",\"version\":\"2.4.0\",\"health\":\"/api/health\",\"frontend\":\"https://udhaya6639tech.github.io/WIFINEXUS/\"}");
+        sendJson(ex, 200, "{\"service\":\"WIFINEXUS Cloud REST API\",\"version\":\"2.5.0\",\"health\":\"/api/health\",\"frontend\":\"https://udhaya6639tech.github.io/UDHAYA_2117250020488_WIFINEXUS/\"}");
     }
 
     private static void handleHealth(HttpExchange ex) throws IOException {
@@ -382,7 +404,7 @@ public final class WifinexusWebApiServer {
                     + "\"mode\":" + q(cloud ? "CLOUD_DOCKER_BACKEND" : "LIVE_BACKEND") + ","
                     + "\"cloudMode\":" + cloud + ","
                     + "\"backendStatus\":\"CONNECTED\","
-                    + "\"version\":\"2.4.0\","
+                    + "\"version\":\"2.5.0\","
                     + "\"authRequired\":true,"
                     + "\"databaseConnected\":" + db.connected + ","
                     + "\"databaseLatencyMs\":" + db.latencyMs + ","
@@ -558,7 +580,18 @@ public final class WifinexusWebApiServer {
             NetworkAccessController ctrl = AccessControlService.getController();
             int authorizedDevices = db.connected ? deviceDAO.countByAuthorization("Authorized") : 0;
             int onlineDevices = db.connected ? deviceDAO.countOnlineDevices() : 0;
+            int totalDevices = db.connected ? deviceDAO.getAllDeviceRecords().size() : 0;
+            int totalEmployees = db.connected ? employeeDAO.getAllEmployees().size() : 0;
             int totalConns = db.connected ? ServerSecurityMonitor.getTotalLogCount() : 0;
+
+            NetworkSecurityMonitor.IntelligenceSnapshot intel = NetworkSecurityMonitor.getLatestSnapshot();
+            if (intel == null && db.connected) {
+                intel = NetworkSecurityMonitor.evaluateNow(false, "API Overview Init");
+            }
+            NetworkSafetyCalculator.SafetyReport sr = intel != null ? intel.safetyReport : null;
+            LiveConnectedDeviceManager.HotspotMonitoringSnapshot hsSnap = LiveConnectedDeviceManager.getLatestSnapshot();
+            int liveHotspotClients = (hsSnap != null && hsSnap.counts != null) ? hsSnap.counts.totalLiveConnected : 0;
+            int liveHotspotUnauth = (hsSnap != null && hsSnap.counts != null) ? hsSnap.counts.unauthorizedDevices : 0;
 
             boolean cloud = AppConfig.isCloudMode();
             boolean bridgeOnline = BridgeRelayState.isBridgeOnline();
@@ -587,11 +620,21 @@ public final class WifinexusWebApiServer {
                     + "\"databaseLatencyMs\":" + db.latencyMs + ","
                     + "\"globalSafe\":" + gs.safe + ","
                     + "\"globalSummary\":" + q(gs.summary) + ","
+                    + "\"totalDevices\":" + totalDevices + ","
+                    + "\"totalEmployees\":" + totalEmployees + ","
                     + "\"authorizedDevices\":" + authorizedDevices + ","
                     + "\"unauthorizedDevices\":" + Math.max(0, gs.blockedDevices) + ","
                     + "\"unresolvedAlerts\":" + Math.max(0, gs.unresolvedAlerts) + ","
                     + "\"onlineDevices\":" + onlineDevices + ","
                     + "\"serverConnections\":" + totalConns + ","
+                    + "\"riskDataAvailable\":" + (sr != null && sr.dataAvailable) + ","
+                    + "\"safetyPercentage\":" + num(sr != null ? sr.safetyPercentage : -1.0) + ","
+                    + "\"riskPercentage\":" + num(sr != null ? sr.riskPercentage : -1.0) + ","
+                    + "\"riskClassification\":" + q(sr != null ? sr.classification : NetworkRiskEngine.CLASS_INSUFFICIENT) + ","
+                    + "\"safetyTrend\":" + q(sr != null ? sr.trend : NetworkRiskEngine.CLASS_INSUFFICIENT) + ","
+                    + "\"dataConfidence\":" + q(sr != null ? sr.dataConfidence : NetworkRiskEngine.CLASS_INSUFFICIENT) + ","
+                    + "\"liveHotspotClients\":" + liveHotspotClients + ","
+                    + "\"liveHotspotUnauthorized\":" + liveHotspotUnauth + ","
                     + "\"apMode\":" + q(apMode) + ","
                     + "\"apAdapter\":" + q(apAdapter) + ","
                     + "\"apSummary\":" + q(apSummary) + ","
@@ -643,7 +686,7 @@ public final class WifinexusWebApiServer {
                 String authStatus = trimOrEmpty(body.getOrDefault("authorizationStatus", "AUTHORIZED"));
 
                 validateDeviceInput(deviceId, deviceName, ipAddress, macAddress, deviceType, authStatus);
-                String normalizedAuth = "UNAUTHORIZED".equalsIgnoreCase(authStatus) ? "Unauthorized" : "Authorized";
+                String normalizedAuth = normalizeApiAuthStatus(authStatus);
 
                 deviceDAO.addDevice(
                         deviceId,
@@ -656,10 +699,15 @@ public final class WifinexusWebApiServer {
 
                 DeviceTarget target = new DeviceTarget(deviceId, deviceName, ipAddress, macAddress.isEmpty() ? null : macAddress, deviceType);
                 EnforcementResult enforcementResult;
-                if ("Unauthorized".equalsIgnoreCase(normalizedAuth)) {
+                if (DeviceDAO.isUnauthorizedStatus(normalizedAuth)) {
                     enforcementResult = AccessControlService.markDeviceUnauthorized(target, "web:" + actor);
-                } else {
+                    if (!"Unauthorized".equalsIgnoreCase(normalizedAuth)) {
+                        deviceDAO.updateAuthorizationStatus(deviceId, normalizedAuth);
+                    }
+                } else if ("Authorized".equalsIgnoreCase(normalizedAuth)) {
                     enforcementResult = AccessControlService.authorizeDevice(target, "web:" + actor);
+                } else {
+                    enforcementResult = AccessControlService.verifyDeviceEnforcement(target, "web:" + actor);
                 }
                 syncCloudBridgeEsp32IfOnline();
 
@@ -705,8 +753,8 @@ public final class WifinexusWebApiServer {
                 return;
             }
 
-            String normalizedAuth = "UNAUTHORIZED".equalsIgnoreCase(authStatus) ? "Unauthorized" : "Authorized";
-            if ("Unauthorized".equalsIgnoreCase(normalizedAuth)) {
+            String normalizedAuth = normalizeApiAuthStatus(authStatus);
+            if (DeviceDAO.isUnauthorizedStatus(normalizedAuth)) {
                 String protect = AccessControlService.checkProtectedInfrastructure(
                         new DeviceTarget(deviceId, deviceName, ipAddress, macAddress.isEmpty() ? null : macAddress, deviceType));
                 if (protect != null) {
@@ -729,9 +777,17 @@ public final class WifinexusWebApiServer {
             }
 
             DeviceTarget target = new DeviceTarget(deviceId, deviceName, ipAddress, macAddress.isEmpty() ? null : macAddress, deviceType);
-            EnforcementResult enf = "Unauthorized".equalsIgnoreCase(normalizedAuth)
-                    ? AccessControlService.markDeviceUnauthorized(target, "web:" + actor)
-                    : AccessControlService.authorizeDevice(target, "web:" + actor);
+            EnforcementResult enf;
+            if (DeviceDAO.isUnauthorizedStatus(normalizedAuth)) {
+                enf = AccessControlService.markDeviceUnauthorized(target, "web:" + actor);
+                if (!"Unauthorized".equalsIgnoreCase(normalizedAuth)) {
+                    deviceDAO.updateAuthorizationStatus(deviceId, normalizedAuth);
+                }
+            } else if ("Authorized".equalsIgnoreCase(normalizedAuth)) {
+                enf = AccessControlService.authorizeDevice(target, "web:" + actor);
+            } else {
+                enf = AccessControlService.verifyDeviceEnforcement(target, "web:" + actor);
+            }
             syncCloudBridgeEsp32IfOnline();
 
             DeviceDAO.DeviceRecord saved = deviceDAO.findById(deviceId);
@@ -1067,6 +1123,11 @@ public final class WifinexusWebApiServer {
                     .append("\"lastServerError\":").append(q(cloud ? "" : WifinexusTcpServer.getLastServerError())).append(',')
                     .append("\"globalSafe\":").append(gs.safe).append(',')
                     .append("\"globalSummary\":").append(q(gs.summary)).append(',')
+                    .append("\"buzzerSupported\":false,")
+                    .append("\"greenLedPin\":\"GPIO 18\",")
+                    .append("\"redLedPin\":\"GPIO 19\",")
+                    .append("\"oledPins\":\"GPIO 21 (SDA) / GPIO 22 (SCL) @ 0x3C\",")
+                    .append("\"hardwareSpec\":\"ESP32-WROOM-32 DevKit V1 (ESP-IDF 6.1.1) | 2 LEDs + SSD1306 OLED | No Buzzer\",")
                     .append("\"events\":[");
             int start = Math.max(0, events.size() - 40);
             for (int i = start; i < events.size(); i++) {
@@ -1092,8 +1153,8 @@ public final class WifinexusWebApiServer {
         try {
             Map<String, String> body = parseJsonBody(ex);
             String command = trimOrEmpty(body.get("command")).toUpperCase();
-            if (!Set.of("SAFE", "ALERT", "PING").contains(command)) {
-                sendJson(ex, 400, "{\"sent\":false,\"error\":\"Command must be SAFE, ALERT, or PING.\"}");
+            if (!Set.of("SAFE", "ALERT", "PING", "STATUS").contains(command)) {
+                sendJson(ex, 400, "{\"sent\":false,\"error\":\"Command must be SAFE, ALERT, PING, or STATUS.\"}");
                 return;
             }
             if ("SAFE".equals(command)) {
@@ -1245,7 +1306,7 @@ public final class WifinexusWebApiServer {
         BridgeRelayState.BridgeTelemetry bt = bridgeOnline ? BridgeRelayState.getLatestTelemetry() : null;
         String json = "{"
                 + "\"application\":\"WIFINEXUS – AI-Powered Corporate Wi-Fi Security System\","
-                + "\"version\":\"2.3.0\","
+                + "\"version\":\"2.5.0\","
                 + "\"cloudMode\":" + cloud + ","
                 + "\"bridgeConnected\":" + bridgeOnline + ","
                 + "\"bridgeHost\":" + q(bt != null ? bt.agentHost : "") + ","
@@ -1262,6 +1323,492 @@ public final class WifinexusWebApiServer {
                 + "\"authenticatedUser\":" + q(actor)
                 + "}";
         sendJson(ex, 200, json);
+    }
+
+    // =========================================================================
+    // RISK INTELLIGENCE & HOTSPOT CLIENT MONITORING HANDLERS (JAVA-ONLY LOGIC)
+    // =========================================================================
+
+    private static void handleIntelligence(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            NetworkSecurityHistory.TimePeriod period = parseTimePeriod(extractQueryParam(ex, "period"));
+            NetworkSecurityMonitor.IntelligenceSnapshot snap = NetworkSecurityMonitor.getLatestSnapshot();
+            if (snap == null) {
+                snap = NetworkSecurityMonitor.evaluateNow(false, "Web Intelligence Load by " + actor);
+            }
+            sendJson(ex, 200, formatIntelligenceJson(snap, period));
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static void handleIntelligenceRecalculate(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            Map<String, String> body = parseJsonBody(ex);
+            NetworkSecurityHistory.TimePeriod period = parseTimePeriod(body.get("period"));
+            NetworkSecurityMonitor.IntelligenceSnapshot snap =
+                    NetworkSecurityMonitor.evaluateNow(true, "Web Manual Recalculation by " + actor);
+            sendJson(ex, 200, formatIntelligenceJson(snap, period));
+        } catch (IllegalArgumentException e) {
+            sendJson(ex, 400, "{\"error\":" + q(safeMsg(e)) + "}");
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static void handleIntelligenceWeights(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            Map<String, String> body = parseJsonBody(ex);
+            double wUnauth = parseDoubleInRange(body.get("unauthorizedDevices"), "unauthorizedDevices");
+            double wThreats = parseDoubleInRange(body.get("criticalThreats"), "criticalThreats");
+            double wSusp = parseDoubleInRange(body.get("suspiciousBehaviour"), "suspiciousBehaviour");
+            double wAuth = parseDoubleInRange(body.get("authFailures"), "authFailures");
+            double wAbn = parseDoubleInRange(body.get("abnormalPatterns"), "abnormalPatterns");
+            double wHealth = parseDoubleInRange(body.get("systemHealth"), "systemHealth");
+            if (wUnauth + wThreats + wSusp + wAuth + wAbn + wHealth <= 0.0) {
+                sendJson(ex, 400, "{\"error\":\"At least one risk weight must be greater than 0.\"}");
+                return;
+            }
+            NetworkRiskEngine.setWeights(new NetworkRiskEngine.RiskWeights(
+                    wUnauth, wThreats, wSusp, wAuth, wAbn, wHealth));
+            AppLogger.security("INTELLIGENCE", "Risk weights updated via web:" + actor);
+            NetworkSecurityHistory.TimePeriod period = parseTimePeriod(body.get("period"));
+            NetworkSecurityMonitor.IntelligenceSnapshot snap =
+                    NetworkSecurityMonitor.evaluateNow(true, "Web Risk Weight Update by " + actor);
+            sendJson(ex, 200, formatIntelligenceJson(snap, period));
+        } catch (IllegalArgumentException e) {
+            sendJson(ex, 400, "{\"error\":" + q(safeMsg(e)) + "}");
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static String formatIntelligenceJson(NetworkSecurityMonitor.IntelligenceSnapshot snap,
+                                                 NetworkSecurityHistory.TimePeriod period) {
+        NetworkSafetyCalculator.SafetyReport sr = snap.safetyReport;
+        NetworkRiskEngine.NetworkRiskAssessment ra = snap.riskAssessment;
+        NetworkRiskEngine.RiskWeights w = NetworkRiskEngine.getWeights();
+
+        List<NetworkSecurityHistory.RiskHistoryPoint> periodPts = NetworkSecurityHistory.getHistoryByPeriod(period);
+        NetworkSecurityHistory.PeriodComparison comp = NetworkSecurityHistory.compareSecurityPeriods(period);
+        List<NetworkSecurityHistory.RiskHistoryPoint> recentEvals = NetworkSecurityHistory.getRecentHistory(60);
+        List<NetworkSecurityHistory.RiskAlertRecord> riskAlerts = NetworkSecurityHistory.getRecentRiskAlerts(60);
+
+        StringBuilder sb = new StringBuilder(8192);
+        sb.append("{");
+        sb.append("\"safetyReport\":{")
+                .append("\"dataAvailable\":").append(sr.dataAvailable).append(',')
+                .append("\"safetyPercentage\":").append(num(sr.safetyPercentage)).append(',')
+                .append("\"riskPercentage\":").append(num(sr.riskPercentage)).append(',')
+                .append("\"classification\":").append(q(sr.classification)).append(',')
+                .append("\"dataConfidence\":").append(q(sr.dataConfidence)).append(',')
+                .append("\"hasPreviousScore\":").append(sr.hasPreviousScore).append(',')
+                .append("\"previousSafetyScore\":").append(num(sr.previousSafetyScore)).append(',')
+                .append("\"safetyDelta\":").append(num(sr.safetyDelta)).append(',')
+                .append("\"previousFormatted\":").append(q(sr.formattedPreviousSafety())).append(',')
+                .append("\"trend\":").append(q(sr.trend)).append(',')
+                .append("\"lastCalculatedAt\":").append(q(sr.formattedTimestamp()))
+                .append("},");
+
+        sb.append("\"assessment\":{")
+                .append("\"dataAvailable\":").append(ra.dataAvailable).append(',')
+                .append("\"riskPercentage\":").append(num(ra.riskPercentage)).append(',')
+                .append("\"classification\":").append(q(ra.classification)).append(',')
+                .append("\"dataConfidence\":").append(q(ra.dataConfidence)).append(',')
+                .append("\"registeredDeviceCount\":").append(ra.registeredDeviceCount).append(',')
+                .append("\"authorizedDeviceCount\":").append(ra.authorizedDeviceCount).append(',')
+                .append("\"unauthorizedDeviceCount\":").append(ra.unauthorizedDeviceCount).append(',')
+                .append("\"unregisteredDetectedCount\":").append(ra.unregisteredDetectedCount).append(',')
+                .append("\"unresolvedAlertCount\":").append(ra.unresolvedAlertCount).append(',')
+                .append("\"uniqueAlertSourceCount\":").append(ra.uniqueAlertSourceCount).append(',')
+                .append("\"databaseConnected\":").append(ra.databaseConnected).append(',')
+                .append("\"esp32Connected\":").append(ra.esp32Connected).append(',')
+                .append("\"tcpServerRunning\":").append(ra.tcpServerRunning).append(',')
+                .append("\"apSupportsBlocking\":").append(ra.apSupportsBlocking).append(',')
+                .append("\"summaryReason\":").append(q(ra.summaryReason)).append(',')
+                .append("\"weights\":{")
+                .append("\"unauthorizedDevices\":").append(num(w.unauthorizedDevices)).append(',')
+                .append("\"criticalThreats\":").append(num(w.criticalThreats)).append(',')
+                .append("\"suspiciousBehaviour\":").append(num(w.suspiciousBehaviour)).append(',')
+                .append("\"authFailures\":").append(num(w.authFailures)).append(',')
+                .append("\"abnormalPatterns\":").append(num(w.abnormalPatterns)).append(',')
+                .append("\"systemHealth\":").append(num(w.systemHealth))
+                .append("},\"contributors\":[");
+        for (int i = 0; i < ra.contributors.size(); i++) {
+            NetworkRiskEngine.RiskContributor c = ra.contributors.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{")
+                    .append("\"indicatorName\":").append(q(c.indicatorName)).append(',')
+                    .append("\"weightPercent\":").append(num(c.weightPercent)).append(',')
+                    .append("\"rawScore\":").append(num(c.rawScore)).append(',')
+                    .append("\"weightedContribution\":").append(num(c.weightedContribution)).append(',')
+                    .append("\"eventCount\":").append(c.eventCount).append(',')
+                    .append("\"reason\":").append(q(c.reason))
+                    .append("}");
+        }
+        sb.append("]},");
+
+        sb.append("\"defenseCapability\":").append(q(AutomaticDefenseEngine.describeDefenseCapability())).append(',')
+                .append("\"identityHonestyNote\":").append(q(DeviceRiskEvaluator.IDENTITY_HONESTY_NOTE)).append(',')
+                .append("\"methodologyNote\":").append(q(NetworkBehaviourAnalyzer.METHODOLOGY_NOTE)).append(',')
+                .append("\"triggerReason\":").append(q(snap.triggerReason)).append(',');
+
+        sb.append("\"deviceProfiles\":[");
+        for (int i = 0; i < snap.deviceProfiles.size(); i++) {
+            DeviceRiskEvaluator.DeviceRiskProfile d = snap.deviceProfiles.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{")
+                    .append("\"deviceId\":").append(q(d.deviceId)).append(',')
+                    .append("\"deviceName\":").append(q(d.deviceName)).append(',')
+                    .append("\"ipAddress\":").append(q(d.ipAddress)).append(',')
+                    .append("\"macAddress\":").append(q(d.macAddress)).append(',')
+                    .append("\"deviceType\":").append(q(d.deviceType)).append(',')
+                    .append("\"employeeName\":").append(q(d.employeeName)).append(',')
+                    .append("\"authorizationStatus\":").append(q(d.authorizationStatus)).append(',')
+                    .append("\"connectionStatus\":").append(q(d.connectionStatus)).append(',')
+                    .append("\"enforcementDisplay\":").append(q(d.enforcementDisplay)).append(',')
+                    .append("\"riskPercentage\":").append(num(d.riskPercentage)).append(',')
+                    .append("\"trustPercentage\":").append(num(d.trustPercentage)).append(',')
+                    .append("\"classification\":").append(q(d.classification)).append(',')
+                    .append("\"unauthorizedAttempts\":").append(d.unauthorizedAttempts).append(',')
+                    .append("\"authFailures\":").append(d.authFailures).append(',')
+                    .append("\"suspiciousConnections\":").append(d.suspiciousConnections).append(',')
+                    .append("\"unresolvedIncidents\":").append(d.unresolvedIncidents).append(',')
+                    .append("\"totalHistoricalAlerts\":").append(d.totalHistoricalAlerts).append(',')
+                    .append("\"connectionFrequency24h\":").append(d.connectionFrequency24h).append(',')
+                    .append("\"lastSeen\":").append(q(d.lastSeen)).append(',')
+                    .append("\"recommendedAction\":").append(q(d.recommendedAction)).append(',')
+                    .append("\"explanation\":").append(q(d.explanation)).append(',')
+                    .append("\"registered\":").append(d.registered)
+                    .append("}");
+        }
+        sb.append("],");
+
+        ThreatImpactCalculator.ThreatImpactReport ti = snap.threatImpact;
+        sb.append("\"threatImpact\":{")
+                .append("\"headline\":").append(q(ti != null ? ti.headline : ra.summaryReason)).append(',')
+                .append("\"items\":[");
+        if (ti != null && ti.items != null) {
+            for (int i = 0; i < ti.items.size(); i++) {
+                ThreatImpactCalculator.ThreatImpactItem item = ti.items.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{")
+                        .append("\"sourceType\":").append(q(item.sourceType)).append(',')
+                        .append("\"targetEntity\":").append(q(item.targetEntity)).append(',')
+                        .append("\"severity\":").append(q(item.severity)).append(',')
+                        .append("\"estimatedRiskImpact\":").append(num(item.estimatedRiskImpact)).append(',')
+                        .append("\"status\":").append(q(item.status)).append(',')
+                        .append("\"summary\":").append(q(item.summary)).append(',')
+                        .append("\"timestamp\":").append(q(item.timestamp))
+                        .append("}");
+            }
+        }
+        sb.append("]},");
+
+        NetworkBehaviourAnalyzer.BehaviourAnalysisReport br = snap.behaviourReport;
+        sb.append("\"behaviour\":{")
+                .append("\"dataAvailable\":").append(br != null && br.dataAvailable).append(',')
+                .append("\"totalTelemetrySamples\":").append(br != null ? br.totalTelemetrySamples : 0).append(',')
+                .append("\"totalAuthFailures24h\":").append(br != null ? br.totalAuthFailures24h : 0).append(',')
+                .append("\"totalUnauthorizedAttempts24h\":").append(br != null ? br.totalUnauthorizedAttempts24h : 0).append(',')
+                .append("\"totalSuspiciousEvents24h\":").append(br != null ? br.totalSuspiciousEvents24h : 0).append(',')
+                .append("\"totalAbnormalPatterns24h\":").append(br != null ? br.totalAbnormalPatterns24h : 0).append(',')
+                .append("\"suspiciousBehaviourScore\":").append(num(br != null ? br.suspiciousBehaviourScore : 0.0)).append(',')
+                .append("\"authFailureScore\":").append(num(br != null ? br.authFailureScore : 0.0)).append(',')
+                .append("\"abnormalConnectionScore\":").append(num(br != null ? br.abnormalConnectionScore : 0.0)).append(',')
+                .append("\"findings\":[");
+        if (br != null && br.findings != null) {
+            for (int i = 0; i < br.findings.size(); i++) {
+                NetworkBehaviourAnalyzer.BehaviourFinding f = br.findings.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{")
+                        .append("\"category\":").append(q(f.category)).append(',')
+                        .append("\"ipAddress\":").append(q(f.ipAddress)).append(',')
+                        .append("\"severity\":").append(q(f.severity)).append(',')
+                        .append("\"scoreImpact\":").append(num(f.scoreImpact)).append(',')
+                        .append("\"eventCount\":").append(f.eventCount).append(',')
+                        .append("\"methodLabel\":").append(q(f.methodLabel)).append(',')
+                        .append("\"explanation\":").append(q(f.explanation)).append(',')
+                        .append("\"observedAt\":").append(q(f.observedAt))
+                        .append("}");
+            }
+        }
+        sb.append("]},");
+
+        sb.append("\"recommendations\":[");
+        for (int i = 0; i < snap.recommendations.size(); i++) {
+            SecurityRecommendationEngine.SecurityRecommendation r = snap.recommendations.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{")
+                    .append("\"priority\":").append(q(r.priority)).append(',')
+                    .append("\"category\":").append(q(r.category)).append(',')
+                    .append("\"title\":").append(q(r.title)).append(',')
+                    .append("\"explanation\":").append(q(r.explanation)).append(',')
+                    .append("\"targetDevice\":").append(q(r.targetDevice))
+                    .append("}");
+        }
+        sb.append("],");
+
+        sb.append("\"history\":{")
+                .append("\"period\":").append(q(period.name())).append(',')
+                .append("\"periodLabel\":").append(q(period.getLabel())).append(',')
+                .append("\"comparison\":{")
+                .append("\"available\":").append(comp.available).append(',')
+                .append("\"currentAvgSafety\":").append(num(comp.currentAvgSafety)).append(',')
+                .append("\"previousAvgSafety\":").append(num(comp.previousAvgSafety)).append(',')
+                .append("\"deltaSafety\":").append(num(comp.deltaSafety)).append(',')
+                .append("\"summary\":").append(q(comp.summary))
+                .append("},\"points\":[");
+        for (int i = 0; i < periodPts.size(); i++) {
+            NetworkSecurityHistory.RiskHistoryPoint p = periodPts.get(i);
+            if (i > 0) sb.append(',');
+            sb.append(formatRiskHistoryPointJson(p));
+        }
+        sb.append("],\"recentEvaluations\":[");
+        for (int i = 0; i < recentEvals.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(formatRiskHistoryPointJson(recentEvals.get(i)));
+        }
+        sb.append("],\"riskAlerts\":[");
+        for (int i = 0; i < riskAlerts.size(); i++) {
+            NetworkSecurityHistory.RiskAlertRecord a = riskAlerts.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{")
+                    .append("\"alertId\":").append(a.alertId).append(',')
+                    .append("\"severity\":").append(q(a.severity)).append(',')
+                    .append("\"thresholdCrossed\":").append(a.thresholdCrossed).append(',')
+                    .append("\"currentRisk\":").append(num(a.currentRisk)).append(',')
+                    .append("\"previousRisk\":").append(num(a.previousRisk)).append(',')
+                    .append("\"contributorsSummary\":").append(q(a.contributorsSummary)).append(',')
+                    .append("\"incidentCreated\":").append(a.incidentCreated).append(',')
+                    .append("\"triggeredAt\":").append(q(a.triggeredAt != null ? a.triggeredAt.toString() : "-"))
+                    .append("}");
+        }
+        sb.append("]}}");
+        return sb.toString();
+    }
+
+    private static String formatRiskHistoryPointJson(NetworkSecurityHistory.RiskHistoryPoint p) {
+        return "{"
+                + "\"historyId\":" + p.historyId + ","
+                + "\"periodLabel\":" + q(p.periodLabel) + ","
+                + "\"safetyPercentage\":" + num(p.safetyPercentage) + ","
+                + "\"riskPercentage\":" + num(p.riskPercentage) + ","
+                + "\"classification\":" + q(p.classification) + ","
+                + "\"dataConfidence\":" + q(p.dataConfidence) + ","
+                + "\"trend\":" + q(p.trend) + ","
+                + "\"authorizedCount\":" + p.authorizedCount + ","
+                + "\"unauthorizedCount\":" + p.unauthorizedCount + ","
+                + "\"criticalThreats\":" + p.criticalThreats + ","
+                + "\"sampleCount\":" + p.sampleCount + ","
+                + "\"calculatedAt\":" + q(p.calculatedAt != null ? p.calculatedAt.toString() : "-")
+                + "}";
+    }
+
+    private static void handleHotspot(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            LiveConnectedDeviceManager.HotspotMonitoringSnapshot snap = LiveConnectedDeviceManager.getLatestSnapshot();
+            if (snap == null) {
+                snap = LiveConnectedDeviceManager.pollNow();
+            }
+            sendJson(ex, 200, formatHotspotJson(snap));
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static void handleHotspotPoll(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            AppLogger.info("HOTSPOT-API", "Manual hotspot poll requested by web:" + actor);
+            LiveConnectedDeviceManager.HotspotMonitoringSnapshot snap = LiveConnectedDeviceManager.pollNow();
+            sendJson(ex, 200, formatHotspotJson(snap));
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
+    private static String formatHotspotJson(LiveConnectedDeviceManager.HotspotMonitoringSnapshot snap) {
+        HotspotDeviceDiscoveryService.DiscoveryResult disc = snap != null ? snap.discovery : null;
+        HotspotClientRepository.LiveDeviceCounts c = snap != null ? snap.counts : null;
+        List<DeviceConnectionHistoryDAO.ConnectionEventRecord> events = DeviceConnectionHistoryDAO.getRecentEvents(100);
+        boolean cloud = AppConfig.isCloudMode();
+        boolean bridgeOnline = BridgeRelayState.isBridgeOnline();
+
+        StringBuilder sb = new StringBuilder(8192);
+        sb.append("{")
+                .append("\"cloudMode\":").append(cloud).append(',')
+                .append("\"bridgeConnected\":").append(bridgeOnline).append(',')
+                .append("\"databaseReachable\":").append(snap != null && snap.databaseReachable).append(',')
+                .append("\"samsungLimitationMessage\":").append(q(HotspotDeviceDiscoveryService.SAMSUNG_LIMITATION_MESSAGE)).append(',')
+                .append("\"macSecurityWarning\":").append(q(DeviceAuthorizationMatcher.MAC_SECURITY_WARNING)).append(',');
+
+        sb.append("\"discovery\":{")
+                .append("\"authoritativeDataAvailable\":").append(disc != null && disc.authoritativeDataAvailable).append(',')
+                .append("\"activeSourceId\":").append(q(disc != null ? disc.activeSourceId : "UNAVAILABLE")).append(',')
+                .append("\"activeSourceName\":").append(q(disc != null ? disc.activeSourceName : "No Authorized Hotspot Source Connected")).append(',')
+                .append("\"statusMessage\":").append(q(disc != null ? disc.statusMessage : HotspotDeviceDiscoveryService.SAMSUNG_LIMITATION_MESSAGE)).append(',')
+                .append("\"limitationNotice\":").append(q(disc != null && disc.limitationNotice != null ? disc.limitationNotice : "")).append(',')
+                .append("\"duplicatesCollapsed\":").append(disc != null ? disc.duplicatesCollapsed : 0).append(',')
+                .append("\"discoveredAt\":").append(q(disc != null ? disc.discoveredAt : "Never"))
+                .append("},");
+
+        sb.append("\"counts\":{")
+                .append("\"totalLiveConnected\":").append(c != null ? c.totalLiveConnected : 0).append(',')
+                .append("\"registeredApprovedSafe\":").append(c != null ? c.registeredApprovedSafe : 0).append(',')
+                .append("\"unauthorizedDevices\":").append(c != null ? c.unauthorizedDevices : 0).append(',')
+                .append("\"suspendedDevices\":").append(c != null ? c.suspendedDevices : 0).append(',')
+                .append("\"previouslyBlockedDevices\":").append(c != null ? c.previouslyBlockedDevices : 0).append(',')
+                .append("\"unknownIdentityDevices\":").append(c != null ? c.unknownIdentityDevices : 0).append(',')
+                .append("\"offlineDevices\":").append(c != null ? c.offlineDevices : 0).append(',')
+                .append("\"historicalRecords\":").append(c != null ? c.historicalRecords : 0)
+                .append("},");
+
+        sb.append("\"liveUnauthorized\":[");
+        if (snap != null && snap.liveUnauthorized != null) {
+            for (int i = 0; i < snap.liveUnauthorized.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append(formatHotspotRecordJson(snap.liveUnauthorized.get(i)));
+            }
+        }
+        sb.append("],\"allRecords\":[");
+        if (snap != null && snap.allRecords != null) {
+            for (int i = 0; i < snap.allRecords.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append(formatHotspotRecordJson(snap.allRecords.get(i)));
+            }
+        }
+        sb.append("],\"connectionEvents\":[");
+        for (int i = 0; i < events.size(); i++) {
+            DeviceConnectionHistoryDAO.ConnectionEventRecord ev = events.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{")
+                    .append("\"eventId\":").append(ev.eventId).append(',')
+                    .append("\"sessionKey\":").append(q(ev.sessionKey)).append(',')
+                    .append("\"deviceName\":").append(q(ev.deviceName)).append(',')
+                    .append("\"macAddress\":").append(q(ev.macAddress != null ? ev.macAddress : "-")).append(',')
+                    .append("\"ipAddress\":").append(q(ev.ipAddress != null ? ev.ipAddress : "-")).append(',')
+                    .append("\"eventType\":").append(q(ev.eventType)).append(',')
+                    .append("\"authorizationStatus\":").append(q(ev.authorizationStatus)).append(',')
+                    .append("\"riskPercentage\":").append(num(ev.riskPercentage)).append(',')
+                    .append("\"dataSource\":").append(q(ev.dataSource)).append(',')
+                    .append("\"details\":").append(q(ev.details != null ? ev.details : "-")).append(',')
+                    .append("\"eventTime\":").append(q(ev.eventTime != null ? ev.eventTime.toString() : "-"))
+                    .append("}");
+        }
+        sb.append("],\"notifications\":[");
+        if (snap != null && snap.recentNotifications != null) {
+            for (int i = 0; i < snap.recentNotifications.size(); i++) {
+                UnauthorizedDeviceResponseService.AdminNotification n = snap.recentNotifications.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{")
+                        .append("\"timestamp\":").append(q(n.timestamp)).append(',')
+                        .append("\"sessionKey\":").append(q(n.sessionKey)).append(',')
+                        .append("\"deviceLabel\":").append(q(n.deviceLabel)).append(',')
+                        .append("\"riskPercentage\":").append(num(n.riskPercentage)).append(',')
+                        .append("\"attemptNumber\":").append(n.attemptNumber).append(',')
+                        .append("\"enforcementOutcome\":").append(q(n.enforcementOutcome)).append(',')
+                        .append("\"message\":").append(q(n.message))
+                        .append("}");
+            }
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String formatHotspotRecordJson(HotspotClientRepository.HotspotClientRecord r) {
+        return "{"
+                + "\"sessionKey\":" + q(r.sessionKey) + ","
+                + "\"deviceName\":" + q(r.deviceName) + ","
+                + "\"macAddress\":" + q(r.macAddress != null ? r.macAddress : "-") + ","
+                + "\"ipAddress\":" + q(r.ipAddress != null ? r.ipAddress : "-") + ","
+                + "\"connectionState\":" + q(r.connectionState.name()) + ","
+                + "\"registrationStatus\":" + q(r.registrationStatus) + ","
+                + "\"authorizationStatus\":" + q(r.authorizationStatus) + ","
+                + "\"registeredDeviceId\":" + q(r.registeredDeviceId != null ? r.registeredDeviceId : "") + ","
+                + "\"employeeName\":" + q(r.employeeName) + ","
+                + "\"trustScore\":" + num(r.trustScore) + ","
+                + "\"riskPercentage\":" + num(r.riskPercentage) + ","
+                + "\"dataSource\":" + q(r.dataSource) + ","
+                + "\"authoritativeSource\":" + r.authoritativeSource + ","
+                + "\"firstDetected\":" + q(r.firstDetected != null ? r.firstDetected.toString() : "Never") + ","
+                + "\"lastDetected\":" + q(r.lastDetected != null ? r.lastDetected.toString() : "Never") + ","
+                + "\"disconnectedAt\":" + q(r.disconnectedAt != null ? r.disconnectedAt.toString() : "-") + ","
+                + "\"reconnectCount\":" + r.reconnectCount + ","
+                + "\"unauthorizedAttempts\":" + r.unauthorizedAttempts + ","
+                + "\"enforcementStatus\":" + q(r.enforcementStatus != null ? r.enforcementStatus : "NOT_APPLICABLE") + ","
+                + "\"notes\":" + q(r.notes != null ? r.notes : "")
+                + "}";
+    }
+
+    private static void handleBridgeHotspotSync(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        if (!requireBridgeAuth(ex)) return;
+
+        try {
+            String raw = readRawBody(ex);
+            Map<String, String> flat = parseFlatJsonObjectLenient(raw);
+            boolean authoritative = "true".equalsIgnoreCase(flat.get("authoritativeAvailable"));
+            String sourceId = trimOrEmpty(flat.getOrDefault("sourceId", "UNAVAILABLE"));
+            String sourceName = trimOrEmpty(flat.getOrDefault("sourceName", "Laptop Bridge Hotspot Relay"));
+            String statusMsg = trimOrEmpty(flat.get("statusMessage"));
+            String limitNotice = trimOrEmpty(flat.get("limitationNotice"));
+            String discoveredAt = trimOrEmpty(flat.get("discoveredAt"));
+            List<BridgeRelayState.BridgeHotspotClient> clients = extractBridgeHotspotClients(raw);
+
+            BridgeRelayState.updateHotspotSnapshot(new BridgeRelayState.BridgeHotspotSnapshot(
+                    System.currentTimeMillis(), authoritative, sourceId, sourceName,
+                    statusMsg, limitNotice, discoveredAt, clients
+            ));
+            LiveConnectedDeviceManager.requestAsyncPoll();
+            syncCloudBridgeEsp32IfOnline();
+            sendJson(ex, 200, "{\"recorded\":true,\"clientCount\":" + clients.size() + "}");
+        } catch (Exception e) {
+            sendJson(ex, 400, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
     }
 
     // =========================================================================
@@ -1774,9 +2321,60 @@ public final class WifinexusWebApiServer {
         if (!ALLOWED_DEVICE_TYPES.contains(deviceType)) {
             throw new IllegalArgumentException("Invalid deviceType: " + deviceType);
         }
-        if (!"AUTHORIZED".equalsIgnoreCase(authStatus) && !"UNAUTHORIZED".equalsIgnoreCase(authStatus)) {
-            throw new IllegalArgumentException("authorizationStatus must be AUTHORIZED or UNAUTHORIZED.");
+        String upperAuth = authStatus.toUpperCase(Locale.ROOT);
+        if (!Set.of("AUTHORIZED", "UNAUTHORIZED", "SUSPENDED", "BLOCKED", "UNVERIFIED").contains(upperAuth)) {
+            throw new IllegalArgumentException("authorizationStatus must be AUTHORIZED, UNAUTHORIZED, SUSPENDED, BLOCKED, or UNVERIFIED.");
         }
+    }
+
+    private static String normalizeApiAuthStatus(String raw) {
+        if (raw == null) return "Authorized";
+        String u = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (u) {
+            case "UNAUTHORIZED" -> "Unauthorized";
+            case "SUSPENDED" -> "Suspended";
+            case "BLOCKED" -> "Blocked";
+            case "UNVERIFIED" -> "Unverified";
+            default -> "Authorized";
+        };
+    }
+
+    private static NetworkSecurityHistory.TimePeriod parseTimePeriod(String raw) {
+        if (raw == null || raw.isBlank()) return NetworkSecurityHistory.TimePeriod.HOURLY;
+        try {
+            return NetworkSecurityHistory.TimePeriod.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return NetworkSecurityHistory.TimePeriod.HOURLY;
+        }
+    }
+
+    private static String extractQueryParam(HttpExchange ex, String key) {
+        String raw = ex.getRequestURI().getRawQuery();
+        if (raw == null || raw.isBlank()) return null;
+        for (String pair : raw.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(key)) {
+                return pair.substring(eq + 1);
+            }
+        }
+        return null;
+    }
+
+    private static double parseDoubleInRange(String raw, String field) {
+        try {
+            double v = Double.parseDouble(trimOrEmpty(raw));
+            if (Double.isNaN(v) || Double.isInfinite(v) || v < 0.0 || v > 100.0) {
+                throw new IllegalArgumentException(field + " must be between 0 and 100.");
+            }
+            return v;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid number for " + field);
+        }
+    }
+
+    private static String num(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "-1";
+        return String.format(Locale.ROOT, "%.2f", v);
     }
 
     private static String formatDeviceRecordJson(DeviceDAO.DeviceRecord r) {
@@ -2117,6 +2715,51 @@ public final class WifinexusWebApiServer {
             }
         }
         return hosts;
+    }
+
+    private static List<BridgeRelayState.BridgeHotspotClient> extractBridgeHotspotClients(String json) {
+        List<BridgeRelayState.BridgeHotspotClient> clients = new java.util.ArrayList<>();
+        String body = extractJsonArrayBody(json, "clients");
+        if (body == null) return clients;
+        int i = 0;
+        while (i < body.length()) {
+            int start = body.indexOf('{', i);
+            if (start < 0) break;
+            int depth = 1;
+            boolean inStr = false;
+            int j = start + 1;
+            while (j < body.length() && depth > 0) {
+                char c = body.charAt(j);
+                if (inStr) {
+                    if (c == '\\') {
+                        j += 2;
+                        continue;
+                    }
+                    if (c == '"') inStr = false;
+                } else {
+                    if (c == '"') inStr = true;
+                    else if (c == '{') depth++;
+                    else if (c == '}') depth--;
+                }
+                j++;
+            }
+            if (depth == 0) {
+                Map<String, String> item = parseFlatJsonObjectLenient(body.substring(start, j));
+                clients.add(new BridgeRelayState.BridgeHotspotClient(
+                        trimOrEmpty(item.getOrDefault("deviceName", "Unknown")),
+                        trimOrEmpty(item.get("macAddress")),
+                        trimOrEmpty(item.get("ipAddress")),
+                        "true".equalsIgnoreCase(item.get("authoritativeSource")),
+                        "true".equalsIgnoreCase(item.get("identityVerified")),
+                        trimOrEmpty(item.getOrDefault("sourceName", "Laptop Bridge")),
+                        trimOrEmpty(item.getOrDefault("rawStatus", "CONNECTED"))
+                ));
+                i = j;
+            } else {
+                break;
+            }
+        }
+        return clients;
     }
 
     private static int parseIntOrDefault(String s, int fallback) {

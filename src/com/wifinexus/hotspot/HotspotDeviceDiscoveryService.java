@@ -477,4 +477,87 @@ public final class HotspotDeviceDiscoveryService {
             return clients;
         }
     }
+
+    // =========================================================================
+    // ADAPTER 3: CLOUD BRIDGE RELAY (FOR RENDER DOCKER BACKEND)
+    // =========================================================================
+
+    public static final class CloudBridgeHotspotDataSource implements HotspotClientDataSource {
+        private volatile String lastStatus = "Laptop Bridge Agent is offline";
+
+        @Override
+        public String getSourceId() {
+            com.wifinexus.network.BridgeRelayState.BridgeHotspotSnapshot snap =
+                    com.wifinexus.network.BridgeRelayState.getLatestHotspotSnapshot();
+            return (snap != null && snap.sourceId != null && !snap.sourceId.isBlank())
+                    ? "BRIDGE_" + snap.sourceId : "BRIDGE_RELAY";
+        }
+
+        @Override
+        public String getSourceName() {
+            com.wifinexus.network.BridgeRelayState.BridgeHotspotSnapshot snap =
+                    com.wifinexus.network.BridgeRelayState.getLatestHotspotSnapshot();
+            if (snap != null && snap.sourceName != null && !snap.sourceName.isBlank()) {
+                return snap.sourceName + " (via Laptop Bridge)";
+            }
+            return "Laptop Bridge Hotspot Relay";
+        }
+
+        @Override
+        public boolean isAuthoritativeHotspotSource() {
+            com.wifinexus.network.BridgeRelayState.BridgeHotspotSnapshot snap =
+                    com.wifinexus.network.BridgeRelayState.getLatestHotspotSnapshot();
+            return snap != null && snap.authoritativeAvailable;
+        }
+
+        @Override
+        public boolean isAvailable() {
+            if (!com.wifinexus.network.BridgeRelayState.isBridgeOnline()) {
+                lastStatus = "Laptop Bridge Agent is DISCONNECTED (start ./start-laptop-bridge.sh on Ubuntu laptop)";
+                return false;
+            }
+            com.wifinexus.network.BridgeRelayState.BridgeHotspotSnapshot snap =
+                    com.wifinexus.network.BridgeRelayState.getLatestHotspotSnapshot();
+            if (snap == null) {
+                lastStatus = "Laptop Bridge connected; awaiting hotspot discovery sync";
+                return false;
+            }
+            if (!snap.authoritativeAvailable) {
+                lastStatus = snap.statusMessage != null && !snap.statusMessage.isBlank()
+                        ? snap.statusMessage
+                        : "Laptop Bridge connected, but no authorized Android Companion or ADB tether source is active";
+                return false;
+            }
+            lastStatus = snap.statusMessage != null && !snap.statusMessage.isBlank()
+                    ? snap.statusMessage : "Authoritative hotspot clients relayed via Laptop Bridge";
+            return true;
+        }
+
+        @Override
+        public String getStatusSummary() {
+            return lastStatus;
+        }
+
+        @Override
+        public List<RawDiscoveredClient> discoverClients() {
+            com.wifinexus.network.BridgeRelayState.BridgeHotspotSnapshot snap =
+                    com.wifinexus.network.BridgeRelayState.getLatestHotspotSnapshot();
+            if (snap == null || !snap.authoritativeAvailable || snap.clients == null) {
+                return List.of();
+            }
+            List<RawDiscoveredClient> out = new ArrayList<>();
+            for (com.wifinexus.network.BridgeRelayState.BridgeHotspotClient c : snap.clients) {
+                out.add(new RawDiscoveredClient(
+                        c.deviceName,
+                        c.macAddress,
+                        c.ipAddress,
+                        c.authoritativeSource,
+                        c.identityVerified,
+                        c.sourceName,
+                        c.rawStatus
+                ));
+            }
+            return out;
+        }
+    }
 }

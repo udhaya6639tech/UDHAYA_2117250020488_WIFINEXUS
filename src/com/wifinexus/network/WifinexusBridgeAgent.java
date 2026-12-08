@@ -108,8 +108,11 @@ public final class WifinexusBridgeAgent {
     private static void runLoop(HttpClient http, String cloudBaseUrl, String token, boolean standaloneBridgeMode) {
         String hostname = resolveLocalHostname();
         NetworkAccessController apController = AccessControllerFactory.createActiveController();
+        com.wifinexus.hotspot.HotspotDeviceDiscoveryService localHotspotDiscovery =
+                new com.wifinexus.hotspot.HotspotDeviceDiscoveryService();
         int pollMs = AppConfig.getBridgePollIntervalMs();
         boolean lastConnected = false;
+        long lastHotspotSyncMs = 0L;
 
         while (running.get()) {
             try {
@@ -131,6 +134,13 @@ public final class WifinexusBridgeAgent {
                         lastConnected = true;
                     }
                     processCloudSyncResponse(http, cloudBaseUrl, token, resp.body(), standaloneBridgeMode, ctx);
+
+                    // Relay genuine authorized hotspot discovery every 12 seconds
+                    long nowMs = System.currentTimeMillis();
+                    if ((nowMs - lastHotspotSyncMs) >= 12_000L) {
+                        lastHotspotSyncMs = nowMs;
+                        relayLocalHotspotDiscovery(http, cloudBaseUrl, token, localHotspotDiscovery);
+                    }
                 } else {
                     if (lastConnected) {
                         lastConnected = false;
@@ -314,6 +324,38 @@ public final class WifinexusBridgeAgent {
         }
         sb.append("]}");
         postJsonQuietly(http, cloudBaseUrl + "/api/bridge/scan-report", token, sb.toString());
+    }
+
+    private static void relayLocalHotspotDiscovery(HttpClient http, String cloudBaseUrl, String token,
+                                                   com.wifinexus.hotspot.HotspotDeviceDiscoveryService discovery) {
+        try {
+            com.wifinexus.hotspot.HotspotDeviceDiscoveryService.DiscoveryResult res = discovery.discover();
+            StringBuilder sb = new StringBuilder("{");
+            sb.append("\"authoritativeAvailable\":").append(res.authoritativeDataAvailable).append(',')
+                    .append("\"sourceId\":").append(q(res.activeSourceId)).append(',')
+                    .append("\"sourceName\":").append(q(res.activeSourceName)).append(',')
+                    .append("\"statusMessage\":").append(q(res.statusMessage)).append(',')
+                    .append("\"limitationNotice\":").append(q(res.limitationNotice)).append(',')
+                    .append("\"discoveredAt\":").append(q(res.discoveredAt)).append(',')
+                    .append("\"clients\":[");
+            for (int i = 0; i < res.clients.size(); i++) {
+                com.wifinexus.hotspot.HotspotDeviceDiscoveryService.RawDiscoveredClient c = res.clients.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{")
+                        .append("\"deviceName\":").append(q(c.deviceName)).append(',')
+                        .append("\"macAddress\":").append(q(c.macAddress)).append(',')
+                        .append("\"ipAddress\":").append(q(c.ipAddress)).append(',')
+                        .append("\"authoritativeSource\":").append(c.authoritativeSource).append(',')
+                        .append("\"identityVerified\":").append(c.identityVerified).append(',')
+                        .append("\"sourceName\":").append(q(c.sourceName)).append(',')
+                        .append("\"rawStatus\":").append(q(c.rawStatus))
+                        .append("}");
+            }
+            sb.append("]}");
+            postJsonQuietly(http, cloudBaseUrl + "/api/bridge/hotspot-sync", token, sb.toString());
+        } catch (Exception e) {
+            AppLogger.warn("BRIDGE", "Hotspot discovery relay failed: " + e.getMessage());
+        }
     }
 
     private static void postJsonQuietly(HttpClient http, String url, String token, String body) {

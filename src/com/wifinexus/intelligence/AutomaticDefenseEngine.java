@@ -209,10 +209,18 @@ public final class AutomaticDefenseEngine {
      * Evaluates current AP enforcement readiness without creating fake alerts.
      */
     public static String describeDefenseCapability() {
+        if (com.wifinexus.config.AppConfig.isCloudMode()
+                && com.wifinexus.network.BridgeRelayState.isBridgeOnline()) {
+            com.wifinexus.network.BridgeRelayState.BridgeTelemetry bt =
+                    com.wifinexus.network.BridgeRelayState.getLatestTelemetry();
+            if (bt != null && bt.apSupportsEnforcement) {
+                return "ACTIVE AUTO-BLOCKING READY (" + bt.apAdapter + " via Bridge)";
+            }
+        }
         NetworkAccessController ctrl = AccessControlService.getController();
         if (ctrl != null && ctrl.supportsRealEnforcement()) {
             return "ACTIVE AUTO-BLOCKING READY (" + ctrl.getAdapterName() + ")";
         }
-        return STATUS_BLOCKING_UNAVAILABLE + " (Monitoring, Alerting & ESP32 Buzzer/LED Active)";
+        return STATUS_BLOCKING_UNAVAILABLE + " (Monitoring, Alerting & ESP32 LED/OLED Active)";
     }
 }

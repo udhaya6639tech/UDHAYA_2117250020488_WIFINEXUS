@@ -3,22 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#070d19">
-    <title>WIFINEXUS | AI-Powered Corporate Wi-Fi Security System</title>
+    <meta name="theme-color" content="#0b101c">
+    <title>WIFINEXUS | Corporate Wi-Fi Security Operations Center</title>
     <link rel="icon" type="image/png" href="./assets/wifinexus.png">
-    <link rel="stylesheet" href="./style.css?v=5">
+    <link rel="stylesheet" href="./style.css?v=6">
 </head>
 <body>
     <div id="mobileOverlay" class="mobile-overlay" aria-hidden="true"></div>
 
     <div class="app-shell">
-        <!-- Sidebar Navigation (Full 9-Module Desktop SOC Parity) -->
+        <!-- Sidebar Navigation (Exact 11-Module Desktop JAR SOC Parity) -->
         <aside id="sidebar" class="sidebar" aria-label="Main Navigation">
             <div class="brand">
                 <img src="./assets/wifinexus.png" alt="WIFINEXUS Logo" class="brand-logo">
                 <div>
                     <div class="brand-title">WIFINEXUS</div>
-                    <div class="brand-sub">CORPORATE WI-FI SOC</div>
+                    <div class="brand-sub">SECURITY OPERATIONS CENTER</div>
                 </div>
                 <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close Menu">&times;</button>
             </div>
@@ -27,11 +27,16 @@
                 <button class="nav-item active" data-page="overview">
                     <span class="nav-dot"></span><span>Overview Dashboard</span>
                 </button>
+                <button class="nav-item" data-page="intelligence">
+                    <span class="nav-dot"></span><span>Risk Intelligence</span>
+                    <span id="navRiskBadge" class="badge badge-muted">-</span>
+                </button>
+                <button class="nav-item" data-page="hotspot">
+                    <span class="nav-dot"></span><span>Hotspot Clients</span>
+                    <span id="navHotspotBadge" class="badge badge-muted">-</span>
+                </button>
                 <button class="nav-item" data-page="devices">
                     <span class="nav-dot"></span><span>Wi-Fi Devices</span>
-                </button>
-                <button class="nav-item" data-page="accesslists">
-                    <span class="nav-dot"></span><span>Authorized &amp; Unauthorized</span>
                 </button>
                 <button class="nav-item" data-page="network">
                     <span class="nav-dot"></span><span>Network Monitor</span>
@@ -55,20 +60,17 @@
                 <button class="nav-item" data-page="staff">
                     <span class="nav-dot"></span><span>Admin &amp; Staff</span>
                 </button>
-                <button class="nav-item" data-page="about">
-                    <span class="nav-dot"></span><span>Application Info</span>
-                </button>
             </nav>
 
             <div class="sidebar-footer">
                 <div class="sidebar-status-box">
-                    <div class="mini-label">CLOUD BACKEND</div>
-                    <div id="sidebarModeText" class="mini-value text-amber">DISCONNECTED</div>
+                    <div class="mini-label">JAVA 21 BACKEND</div>
+                    <div id="sidebarModeText" class="mini-value text-amber">CONNECTING...</div>
                     <div id="sidebarUserText" class="muted-text" style="font-size:0.74rem;margin-top:3px;">Not signed in</div>
                 </div>
                 <button id="openConnectModalBtn" class="btn btn-outline btn-full">Backend Settings</button>
                 <button id="logoutBtn" class="btn btn-secondary btn-full hidden">Sign Out</button>
-                <div class="version-text">WIFINEXUS Web v2.4 &middot; Render Cloud API</div>
+                <div class="version-text">WIFINEXUS v2.5 &middot; Java 21 SOC</div>
             </div>
         </aside>
 
@@ -80,23 +82,24 @@
                     <button id="menuToggleBtn" class="icon-btn mobile-only" aria-label="Open Navigation">&#9776;</button>
                     <div>
                         <h1 id="pageTitle" class="page-title">Overview Dashboard</h1>
-                        <p id="pageSubtitle" class="page-subtitle">Independent Cloud Java Backend &middot; External Persistent MySQL &middot; Optional Hardware Bridge</p>
+                        <p id="pageSubtitle" class="page-subtitle">Corporate Wi-Fi Security Operations Center &middot; Live Java 21 Backend &amp; MySQL Telemetry</p>
                     </div>
                 </div>
                 <div class="topbar-right">
-                    <span id="modePill" class="status-pill pill-alert">DISCONNECTED</span>
+                    <span id="headerApPill" class="status-pill pill-demo hidden">AP: MONITORING ONLY</span>
+                    <span id="modePill" class="status-pill pill-demo">CONNECTING...</span>
                     <span id="globalSecurityPill" class="status-pill pill-alert">&#9679; DISCONNECTED</span>
                     <button id="refreshAllBtn" class="btn btn-secondary">Refresh</button>
                 </div>
             </header>
 
-            <!-- Live Connection Status Banner (Zero Demo Mode) -->
+            <!-- Live Connection Status Banner (Zero Demo Data, Auto-Reconnecting) -->
             <div id="modeBanner" class="mode-banner mode-banner-warn" role="status">
                 <div class="mode-banner-text">
-                    Checking connection to the deployed WIFINEXUS Cloud Java REST API...
+                    Connecting to the deployed WIFINEXUS Java 21 REST backend...
                 </div>
                 <div class="btn-row">
-                    <button id="bannerRetryBtn" class="btn btn-secondary btn-sm">Retry</button>
+                    <button id="bannerRetryBtn" class="btn btn-secondary btn-sm">Retry Now</button>
                     <button id="bannerConnectBtn" class="btn btn-primary btn-sm">Backend URL</button>
                 </div>
             </div>
@@ -108,7 +111,7 @@
                         <img src="./assets/wifinexus.png" alt="WIFINEXUS Logo" class="brand-logo">
                         <div>
                             <h2 id="authPanelTitle" style="font-size:1.15rem;color:var(--cyan);">WIFINEXUS Administrator Sign-In</h2>
-                            <p class="muted-text" style="font-size:0.8rem;">PBKDF2-SHA256 Authentication &middot; Persistent Cloud MySQL Database</p>
+                            <p class="muted-text" style="font-size:0.8rem;">PBKDF2-SHA256 Authentication &middot; Java 21 Backend &middot; Persistent MySQL</p>
                         </div>
                     </div>
 
@@ -120,17 +123,18 @@
                     </div>
 
                     <div id="authUnavailableHelp" class="info-callout hidden">
-                        <strong>BACKEND UNAVAILABLE:</strong>
-                        Could not reach the deployed Render Java REST API at <code id="authFailedUrl">-</code>.
-                        Verify that the Render service is Live (free-tier instances may take 30&ndash;60 seconds to wake from sleep) and that the HTTPS Backend URL is configured under <strong>Backend Settings</strong>.
-                        No simulated or demo data is displayed.
+                        <strong>BACKEND CONNECTION STATUS:</strong>
+                        <span id="authErrorDetail">Could not reach the deployed Render Java REST API at <code id="authFailedUrl">-</code>.</span>
+                        Render free-tier instances can take 30&ndash;60 seconds to wake from sleep &mdash; automatic reconnection is active.
+                        You can also configure a custom HTTPS or local Java backend URL under <strong>Backend Settings</strong>.
+                        No simulated or demo data is ever displayed.
                     </div>
 
                     <!-- Initial Cloud Admin Setup Form (only shown when MySQL admins table is empty) -->
                     <form id="setupForm" class="form-group hidden" style="gap:12px;">
                         <div class="info-callout">
                             <strong>First-Time Cloud Database Setup:</strong>
-                            Connected to your live external MySQL database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
+                            Connected to your live MySQL database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
                         </div>
                         <div class="form-group">
                             <label for="setupUsername">New Administrator Username</label>
@@ -166,28 +170,51 @@
             <!-- Live Operational Page Views (Shown only when CONNECTED & AUTHENTICATED) -->
             <main id="dashboardMain" class="content hidden">
 
-                <!-- 1. OVERVIEW -->
+                <!-- 1. OVERVIEW DASHBOARD (Desktop 8-KPI + Gauges + AP + ESP32 + Alerts Parity) -->
                 <section id="page-overview" class="page active">
                     <div class="kpi-grid">
                         <div class="kpi-card accent-green">
-                            <div class="kpi-label">AUTHORIZED DEVICES</div>
+                            <div class="kpi-label">NETWORK SAFETY %</div>
+                            <div id="kpiSafetyPct" class="kpi-value">-</div>
+                            <div id="kpiSafetyConfSub" class="kpi-sub">Calculated by Java risk engine</div>
+                        </div>
+                        <div class="kpi-card accent-red">
+                            <div class="kpi-label">NETWORK RISK %</div>
+                            <div id="kpiRiskPct" class="kpi-value">-</div>
+                            <div id="kpiRiskSub" class="kpi-sub">6 weighted live indicators</div>
+                        </div>
+                        <div class="kpi-card accent-cyan">
+                            <div class="kpi-label">RISK CLASSIFICATION</div>
+                            <div id="kpiRiskClass" class="kpi-value sm">-</div>
+                            <div id="kpiRiskClassSub" class="kpi-sub">Live posture tier</div>
+                        </div>
+                        <div class="kpi-card accent-blue">
+                            <div class="kpi-label">SAFETY TREND</div>
+                            <div id="kpiSafetyTrend" class="kpi-value sm">-</div>
+                            <div id="kpiTrendSub" class="kpi-sub">vs. previous MySQL reading</div>
+                        </div>
+                    </div>
+
+                    <div class="kpi-grid">
+                        <div class="kpi-card accent-green">
+                            <div class="kpi-label">AUTHORIZED / ONLINE</div>
                             <div id="kpiAuthorized" class="kpi-value">-</div>
-                            <div class="kpi-sub">Approved in MySQL registry</div>
+                            <div id="kpiDevicesSub" class="kpi-sub">MySQL device registry</div>
                         </div>
                         <div class="kpi-card accent-red">
                             <div class="kpi-label">UNAUTHORIZED DEVICES</div>
                             <div id="kpiUnauthorized" class="kpi-value">-</div>
-                            <div class="kpi-sub">Flagged for access denial</div>
+                            <div id="kpiHotspotSub" class="kpi-sub">Flagged in MySQL / hotspot</div>
                         </div>
                         <div class="kpi-card accent-amber">
                             <div class="kpi-label">OPEN SECURITY ALERTS</div>
                             <div id="kpiAlerts" class="kpi-value">-</div>
-                            <div class="kpi-sub">Unresolved MySQL incidents</div>
+                            <div id="kpiConnSub" class="kpi-sub">Unresolved MySQL incidents</div>
                         </div>
                         <div class="kpi-card accent-cyan">
-                            <div class="kpi-label">ESP32 / HARDWARE LINK</div>
-                            <div id="kpiEspState" class="kpi-value">-</div>
-                            <div id="kpiEspSub" class="kpi-sub">Checking ESP32 link...</div>
+                            <div class="kpi-label">MYSQL / ESP32 LINK</div>
+                            <div id="kpiEspState" class="kpi-value sm">-</div>
+                            <div id="kpiEspSub" class="kpi-sub">Checking live links...</div>
                         </div>
                     </div>
 
@@ -200,11 +227,12 @@
                             <p id="overviewApSummary" class="muted-text"></p>
                             <div class="info-callout">
                                 <strong>Honest Enforcement Guarantee:</strong>
-                                WIFINEXUS separates database policy (<code>AUTHORIZED</code> / <code>UNAUTHORIZED</code>) from confirmed network disconnection. On a Samsung Galaxy A16 5G mobile hotspot, third-party apps cannot silently block Wi-Fi clients, so unauthorized devices are reported honestly as <code>MONITORING ONLY</code> unless a compatible OpenWrt or FreeRADIUS access point confirms disconnection.
+                                WIFINEXUS separates database policy (<code>AUTHORIZED</code> / <code>UNAUTHORIZED</code> / <code>SUSPENDED</code> / <code>BLOCKED</code>) from confirmed network disconnection. On a Samsung Galaxy A16 5G mobile hotspot, third-party apps cannot silently block Wi-Fi clients, so unauthorized devices are reported honestly as <code>MONITORING ONLY</code> unless a compatible OpenWrt or FreeRADIUS access point confirms disconnection.
                             </div>
                             <div class="btn-row">
-                                <button class="btn btn-primary" data-jump="devices">Manage Wi-Fi Devices</button>
-                                <button class="btn btn-secondary" data-jump="staff">Admin &amp; Staff</button>
+                                <button class="btn btn-primary" data-jump="intelligence">Risk Intelligence</button>
+                                <button class="btn btn-secondary" data-jump="hotspot">Hotspot Clients</button>
+                                <button class="btn btn-secondary" data-jump="devices">Wi-Fi Devices</button>
                                 <button class="btn btn-secondary" data-jump="esp32">ESP32 Controls</button>
                             </div>
                         </div>
@@ -223,7 +251,11 @@
                                     <span id="overviewRedLed" class="led led-red"></span>
                                     <span>GPIO 19 &middot; Red LED (ALERT)</span>
                                 </div>
-                                <div id="overviewEspConnNote" class="mini-note">Cloud dashboard &amp; MySQL run independently 24/7. Physical ESP32 LEDs activate when the optional laptop bridge is connected.</div>
+                                <div class="led-indicator">
+                                    <span class="badge badge-cyan">OLED 0x3C</span>
+                                    <span>GPIO 21/22 &middot; SSD1306 Status Screen (No Buzzer)</span>
+                                </div>
+                                <div id="overviewEspConnNote" class="mini-note">Cloud dashboard &amp; MySQL run independently 24/7. Physical ESP32 LEDs activate when the authorized laptop bridge is online.</div>
                             </div>
                         </div>
                     </div>
@@ -251,19 +283,424 @@
                     </div>
                 </section>
 
-                <!-- 2. WI-FI DEVICES -->
+                <!-- 2. RISK INTELLIGENCE (Full Desktop NetworkIntelligencePanel Parity) -->
+                <section id="page-intelligence" class="page">
+                    <div class="intel-hero-grid">
+                        <div class="gauge-pair">
+                            <div class="gauge-card">
+                                <div class="gauge-title">NETWORK SAFETY</div>
+                                <div id="intelSafetyGauge"></div>
+                            </div>
+                            <div class="gauge-card">
+                                <div class="gauge-title">NETWORK RISK</div>
+                                <div id="intelRiskGauge"></div>
+                            </div>
+                        </div>
+
+                        <div class="card" style="justify-content:space-between;">
+                            <div class="card-header wrap">
+                                <div class="btn-row" style="align-items:center;">
+                                    <span id="intelClassBadge" class="badge badge-muted" style="font-size:0.84rem;padding:6px 12px;">CLASSIFICATION: LOADING</span>
+                                    <span id="intelConfidenceBadge" class="badge badge-muted">DATA CONFIDENCE: CHECKING</span>
+                                </div>
+                                <div class="btn-row">
+                                    <button id="intelRecalcBtn" class="btn btn-primary btn-sm">Recalculate Now</button>
+                                    <button id="intelWeightsBtn" class="btn btn-secondary btn-sm">Configure Weights</button>
+                                </div>
+                            </div>
+
+                            <div class="intel-meta-grid">
+                                <div class="intel-meta-item">
+                                    <div class="mini-label">PREVIOUS SAFETY</div>
+                                    <div id="intelPrevSafety" class="mini-value">-</div>
+                                </div>
+                                <div class="intel-meta-item">
+                                    <div class="mini-label">SAFETY TREND</div>
+                                    <div id="intelTrendVal" class="mini-value">-</div>
+                                </div>
+                                <div class="intel-meta-item">
+                                    <div class="mini-label">LAST CALCULATION</div>
+                                    <div id="intelLastCalc" class="mini-value">-</div>
+                                </div>
+                                <div class="intel-meta-item">
+                                    <div class="mini-label">AUTOMATIC DEFENSE STATUS</div>
+                                    <div id="intelDefenseCap" class="mini-value text-amber" style="font-size:0.8rem;">-</div>
+                                </div>
+                            </div>
+
+                            <div id="intelTopDriverBanner" class="driver-banner">
+                                Primary Risk Driver: Evaluating live MySQL telemetry...
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="split-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Weighted Risk Breakdown (6 Indicators = 100%)</h2>
+                                <span class="badge badge-cyan">Java Risk Engine</span>
+                            </div>
+                            <div id="intelBreakdownList" class="breakdown-list">
+                                <p class="muted-text">Loading weighted risk contributors from Java backend...</p>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header wrap">
+                                <h2>Historical Safety &amp; Risk Trend</h2>
+                                <select id="intelPeriodSelect" class="input-control" aria-label="Historical trend period">
+                                    <option value="HOURLY">Hourly (Last 24h)</option>
+                                    <option value="DAILY">Daily (Last 30d)</option>
+                                    <option value="WEEKLY">Weekly (Last 12w)</option>
+                                    <option value="MONTHLY">Monthly (Last 12m)</option>
+                                </select>
+                            </div>
+                            <div id="intelTrendChart" class="trend-chart-wrap">
+                                <span class="muted-text">Loading historical trend from MySQL...</span>
+                            </div>
+                            <p id="intelPeriodComparison" class="muted-text" style="font-size:0.8rem;"></p>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="tab-bar" role="tablist">
+                            <button class="tab-btn active" data-intel-tab="devrisk">Device Risk Overview</button>
+                            <button class="tab-btn" data-intel-tab="impact">Threat Impact Analysis</button>
+                            <button class="tab-btn" data-intel-tab="behaviour">Behaviour Analysis</button>
+                            <button class="tab-btn" data-intel-tab="recommendations">Security Recommendations</button>
+                            <button class="tab-btn" data-intel-tab="history">Risk Alerts &amp; History</button>
+                        </div>
+
+                        <!-- Tab 1: Device Risk Overview -->
+                        <div id="intel-tab-devrisk" class="tab-panel active">
+                            <div id="intelIdentityNote" class="warn-callout"></div>
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Device ID</th>
+                                            <th>Name</th>
+                                            <th>IP Address</th>
+                                            <th>MAC</th>
+                                            <th>Employee</th>
+                                            <th>Auth Status</th>
+                                            <th>Risk %</th>
+                                            <th>Trust %</th>
+                                            <th>Level</th>
+                                            <th>Open Alerts</th>
+                                            <th>Enforcement</th>
+                                            <th>Last Seen</th>
+                                            <th>Recommended Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="intelDeviceRiskBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Tab 2: Threat Impact Analysis -->
+                        <div id="intel-tab-impact" class="tab-panel">
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Threat / Source</th>
+                                            <th>Target Entity</th>
+                                            <th>Severity</th>
+                                            <th>Risk Impact %</th>
+                                            <th>Status</th>
+                                            <th>Details</th>
+                                            <th>Observed At</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="intelThreatImpactBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Tab 3: Behaviour Analysis -->
+                        <div id="intel-tab-behaviour" class="tab-panel">
+                            <div id="intelMethodNote" class="info-callout"></div>
+                            <div class="kpi-grid">
+                                <div class="kpi-card accent-cyan">
+                                    <div class="kpi-label">TELEMETRY SAMPLES</div>
+                                    <div id="behavSamplesVal" class="kpi-value sm">0</div>
+                                </div>
+                                <div class="kpi-card accent-red">
+                                    <div class="kpi-label">UNAUTH ATTEMPTS (24H)</div>
+                                    <div id="behavUnauthVal" class="kpi-value sm">0</div>
+                                </div>
+                                <div class="kpi-card accent-amber">
+                                    <div class="kpi-label">AUTH FAILURES (24H)</div>
+                                    <div id="behavAuthFailVal" class="kpi-value sm">0</div>
+                                </div>
+                                <div class="kpi-card accent-orange">
+                                    <div class="kpi-label">ABNORMAL PATTERNS (24H)</div>
+                                    <div id="behavAbnormalVal" class="kpi-value sm">0</div>
+                                </div>
+                            </div>
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Category</th>
+                                            <th>Host / IP</th>
+                                            <th>Severity</th>
+                                            <th>Detector Method</th>
+                                            <th>Events</th>
+                                            <th>Score Impact</th>
+                                            <th>Explanation</th>
+                                            <th>Observed At</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="intelBehaviourBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Tab 4: Security Recommendations -->
+                        <div id="intel-tab-recommendations" class="tab-panel">
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Priority</th>
+                                            <th>Category</th>
+                                            <th>Recommendation</th>
+                                            <th>Why Generated (Evidence)</th>
+                                            <th>Target</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="intelRecsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Tab 5: Risk Alerts & History -->
+                        <div id="intel-tab-history" class="tab-panel">
+                            <div class="split-grid">
+                                <div>
+                                    <h3 class="sub-heading" style="margin-bottom:8px;color:var(--amber);">Risk Threshold Alerts (<code>risk_alert_history</code>)</h3>
+                                    <div class="table-wrap">
+                                        <table class="data-table compact">
+                                            <thead>
+                                                <tr>
+                                                    <th>ID</th>
+                                                    <th>Severity</th>
+                                                    <th>Threshold</th>
+                                                    <th>Risk %</th>
+                                                    <th>Prev %</th>
+                                                    <th>Incident</th>
+                                                    <th>Triggered At</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="intelRiskAlertsBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div>
+                                    <h3 class="sub-heading" style="margin-bottom:8px;color:var(--cyan);">Recent Evaluations (<code>network_risk_history</code>)</h3>
+                                    <div class="table-wrap">
+                                        <table class="data-table compact">
+                                            <thead>
+                                                <tr>
+                                                    <th>ID</th>
+                                                    <th>Safety %</th>
+                                                    <th>Risk %</th>
+                                                    <th>Level</th>
+                                                    <th>Trend</th>
+                                                    <th>Unauth</th>
+                                                    <th>Alerts</th>
+                                                    <th>Time</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="intelEvalHistoryBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 3. HOTSPOT CLIENTS (Full Desktop HotspotDeviceMonitoringPanel Parity) -->
+                <section id="page-hotspot" class="page">
+                    <div id="hsSourceBanner" class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2 id="hsSourceTitle">Hotspot Data Source: Checking...</h2>
+                                <p id="hsSourceDetail" class="muted-text"></p>
+                            </div>
+                            <div class="btn-row">
+                                <span id="hsHistoricalBadge" class="badge badge-muted">HISTORICAL: 0</span>
+                                <button id="hsRefreshBtn" class="btn btn-primary btn-sm">Poll Hotspot Now</button>
+                            </div>
+                        </div>
+                        <div id="hsLimitationCallout" class="warn-callout"></div>
+                    </div>
+
+                    <!-- 7 Live Device Count KPI Strip -->
+                    <div class="hotspot-kpi-grid">
+                        <div class="mini-kpi accent-cyan">
+                            <div class="kpi-label">LIVE CLIENTS</div>
+                            <div id="hsKpiLive" class="mini-kpi-val text-cyan">0</div>
+                        </div>
+                        <div class="mini-kpi accent-green">
+                            <div class="kpi-label">SAFE (APPROVED)</div>
+                            <div id="hsKpiSafe" class="mini-kpi-val text-green">0</div>
+                        </div>
+                        <div class="mini-kpi accent-red">
+                            <div class="kpi-label">UNAUTHORIZED</div>
+                            <div id="hsKpiUnauth" class="mini-kpi-val text-red">0</div>
+                        </div>
+                        <div class="mini-kpi accent-orange">
+                            <div class="kpi-label">SUSPENDED</div>
+                            <div id="hsKpiSuspended" class="mini-kpi-val text-orange">0</div>
+                        </div>
+                        <div class="mini-kpi accent-blocked">
+                            <div class="kpi-label">BLOCKED</div>
+                            <div id="hsKpiBlocked" class="mini-kpi-val" style="color:var(--blocked);">0</div>
+                        </div>
+                        <div class="mini-kpi accent-amber">
+                            <div class="kpi-label">UNKNOWN ID</div>
+                            <div id="hsKpiUnknown" class="mini-kpi-val text-amber">0</div>
+                        </div>
+                        <div class="mini-kpi accent-muted">
+                            <div class="kpi-label">OFFLINE</div>
+                            <div id="hsKpiOffline" class="mini-kpi-val" style="color:var(--muted);">0</div>
+                        </div>
+                    </div>
+
+                    <div id="hsAdminAlertBanner" class="alert-callout hidden"></div>
+
+                    <!-- Prominent Unauthorized Live Hotspot Devices -->
+                    <div class="card card-danger-border">
+                        <div class="card-header wrap">
+                            <h2 style="color:var(--red);">Prominent Unauthorized Live Hotspot Devices</h2>
+                            <span class="badge badge-danger">Auto-Verified Against MySQL</span>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Device Name</th>
+                                        <th>MAC Address</th>
+                                        <th>IP Address</th>
+                                        <th>First Detected</th>
+                                        <th>Last Detected</th>
+                                        <th>Attempts</th>
+                                        <th>Risk %</th>
+                                        <th>Enforcement Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="hsUnauthorizedBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Hotspot Sub-Tabs -->
+                    <div class="card">
+                        <div class="tab-bar" role="tablist">
+                            <button class="tab-btn active" data-hs-tab="all">Hotspot Devices (Live / Offline / Historical / Unknown)</button>
+                            <button class="tab-btn" data-hs-tab="events">Connection &amp; Disconnection History</button>
+                            <button class="tab-btn" data-hs-tab="notifs">Administrator Notifications</button>
+                        </div>
+
+                        <div id="hs-tab-all" class="tab-panel active">
+                            <div class="toolbar">
+                                <label for="hsStateFilter" class="muted-text" style="font-weight:700;">Connection State:</label>
+                                <select id="hsStateFilter" class="input-control">
+                                    <option value="ALL">ALL</option>
+                                    <option value="LIVE">LIVE</option>
+                                    <option value="OFFLINE">OFFLINE</option>
+                                    <option value="HISTORICAL">HISTORICAL</option>
+                                    <option value="UNKNOWN">UNKNOWN</option>
+                                </select>
+                            </div>
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Device Name</th>
+                                            <th>MAC Address</th>
+                                            <th>IP Address</th>
+                                            <th>Conn State</th>
+                                            <th>First Detected</th>
+                                            <th>Last Detected</th>
+                                            <th>Employee</th>
+                                            <th>Registration</th>
+                                            <th>Auth Status</th>
+                                            <th>Trust %</th>
+                                            <th>Risk %</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="hsAllDevicesBody"></tbody>
+                                </table>
+                            </div>
+                            <div id="hsMacWarning" class="warn-callout"></div>
+                        </div>
+
+                        <div id="hs-tab-events" class="tab-panel">
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Event ID</th>
+                                            <th>Event Type</th>
+                                            <th>Device Name</th>
+                                            <th>MAC</th>
+                                            <th>IP Address</th>
+                                            <th>Auth Status</th>
+                                            <th>Risk %</th>
+                                            <th>Data Source</th>
+                                            <th>Details</th>
+                                            <th>Time</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="hsEventsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div id="hs-tab-notifs" class="tab-panel">
+                            <div class="table-wrap">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Time</th>
+                                            <th>Device</th>
+                                            <th>Attempt #</th>
+                                            <th>Risk %</th>
+                                            <th>Enforcement</th>
+                                            <th>Notification</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="hsNotifsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. WI-FI DEVICES -->
                 <section id="page-devices" class="page">
                     <div class="card">
                         <div class="card-header wrap">
                             <div>
                                 <h2>Wi-Fi Device Registry &amp; Access Control</h2>
-                                <p class="muted-text">All changes persist directly in external cloud MySQL and sync to ESP32 when the optional bridge is online.</p>
+                                <p class="muted-text">All changes persist directly in MySQL and synchronize with ESP32 when the authorized bridge is online.</p>
                             </div>
                             <div class="toolbar">
+                                <span id="devAuthSummaryBadge" class="badge badge-green">AUTHORIZED: 0</span>
+                                <span id="devUnauthSummaryBadge" class="badge badge-danger">UNAUTHORIZED: 0</span>
                                 <select id="deviceFilterSelect" class="input-control" aria-label="Filter devices">
                                     <option value="ALL">All Devices</option>
-                                    <option value="AUTHORIZED">Authorized Only</option>
-                                    <option value="UNAUTHORIZED">Unauthorized Devices</option>
+                                    <option value="AUTHORIZED">Authorized</option>
+                                    <option value="UNAUTHORIZED">Unauthorized</option>
+                                    <option value="SUSPENDED">Suspended</option>
+                                    <option value="BLOCKED">Blocked</option>
+                                    <option value="UNVERIFIED">Unverified</option>
                                 </select>
                                 <input id="deviceSearchInput" type="search" class="input-control" placeholder="Search ID, name, IP, MAC...">
                                 <button id="openAddDeviceBtn" class="btn btn-primary">+ Register Device</button>
@@ -290,30 +727,7 @@
                     </div>
                 </section>
 
-                <!-- 3. AUTHORIZED & UNAUTHORIZED LISTS -->
-                <section id="page-accesslists" class="page">
-                    <div class="split-grid">
-                        <div class="card">
-                            <div class="card-header">
-                                <h2>Authorized Devices</h2>
-                                <span id="authListCount" class="badge badge-green">0</span>
-                            </div>
-                            <p class="muted-text">Trusted devices approved in the persistent MySQL registry.</p>
-                            <div id="authorizedListContainer" class="device-card-list"></div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header">
-                                <h2>Unauthorized Devices</h2>
-                                <span id="unauthListCount" class="badge badge-danger">0</span>
-                            </div>
-                            <p class="muted-text">Flagged devices triggering MySQL security alerts and ESP32 Red LED.</p>
-                            <div id="unauthorizedListContainer" class="device-card-list"></div>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- 4. NETWORK MONITOR -->
+                <!-- 5. NETWORK MONITOR -->
                 <section id="page-network" class="page">
                     <div class="kpi-grid">
                         <div class="kpi-card accent-cyan">
@@ -337,8 +751,8 @@
                     <div class="card">
                         <div class="card-header wrap">
                             <div>
-                                <h2>Live Nmap Network Discovery vs. Cloud MySQL</h2>
-                                <p id="netScanMessage" class="muted-text">Checking optional Laptop Bridge Agent status...</p>
+                                <h2>Live Nmap Network Discovery vs. MySQL Registry</h2>
+                                <p id="netScanMessage" class="muted-text">Checking Laptop Bridge Agent status...</p>
                             </div>
                             <div class="btn-row">
                                 <span id="netBridgeBadge" class="badge badge-muted">BRIDGE: CHECKING</span>
@@ -347,7 +761,7 @@
                         </div>
                         <div class="info-callout">
                             <strong>Independent Cloud vs. Private LAN Scanning:</strong>
-                            The Render cloud backend runs independently 24/7, but a cloud server cannot reach devices inside a private mobile hotspot subnet directly. To run live Ubuntu <code>nmap</code> scans on your hotspot LAN, start the optional outbound bridge agent (<code>./start-laptop-bridge.sh</code>).
+                            The Render Java backend runs independently 24/7, but a cloud container cannot directly scan devices inside a private mobile hotspot subnet. To run live Ubuntu <code>nmap</code> scans on your hotspot LAN, start the authorized outbound bridge agent (<code>./start-laptop-bridge.sh</code>) on your laptop.
                         </div>
                         <div class="table-wrap">
                             <table class="data-table">
@@ -367,7 +781,7 @@
                     </div>
                 </section>
 
-                <!-- 5. SECURITY ALERTS -->
+                <!-- 6. SECURITY ALERTS -->
                 <section id="page-alerts" class="page">
                     <div class="card">
                         <div class="card-header wrap">
@@ -404,11 +818,11 @@
                     </div>
                 </section>
 
-                <!-- 6. SERVER MONITOR -->
+                <!-- 7. SERVER MONITOR -->
                 <section id="page-server" class="page">
                     <div class="kpi-grid">
                         <div class="kpi-card accent-green">
-                            <div class="kpi-label">CLOUD REST API</div>
+                            <div class="kpi-label">JAVA 21 REST API</div>
                             <div id="srvApiState" class="kpi-value sm">-</div>
                             <div id="srvUptimeSub" class="kpi-sub">Uptime: -</div>
                         </div>
@@ -452,9 +866,17 @@
                             </table>
                         </div>
                     </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Java Backend Runtime &amp; Deployment Metadata</h2>
+                            <span class="badge badge-cyan">Java 21 &middot; Docker</span>
+                        </div>
+                        <div id="runtimeInfoGrid" class="info-kv-grid"></div>
+                    </div>
                 </section>
 
-                <!-- 7. ESP32 CONTROLS -->
+                <!-- 8. ESP32 CONTROLS -->
                 <section id="page-esp32" class="page">
                     <div class="split-grid">
                         <div class="card">
@@ -502,13 +924,17 @@
                                 <button id="espCmdSafeBtn" class="btn btn-success btn-sm" data-esp-cmd="SAFE">Send SAFE (Green LED)</button>
                                 <button id="espCmdAlertBtn" class="btn btn-danger btn-sm" data-esp-cmd="ALERT">Send ALERT (Red LED)</button>
                                 <button id="espCmdPingBtn" class="btn btn-secondary btn-sm" data-esp-cmd="PING">Send Heartbeat PING</button>
+                                <button id="espCmdStatusBtn" class="btn btn-outline btn-sm" data-esp-cmd="STATUS">Query STATUS</button>
                             </div>
                             <p id="espCmdFeedback" class="muted-text" style="font-size:0.78rem;"></p>
+                            <div class="info-callout" style="font-size:0.78rem;">
+                                <strong>Authenticated Relay Only:</strong> All ESP32 commands travel through your authenticated Java 21 backend &amp; authorized Laptop Bridge (<code>X-WIFINEXUS-BRIDGE-TOKEN</code>) to TCP port <code>5000</code>, never directly from the browser.
+                            </div>
                         </div>
 
                         <div class="card">
                             <div class="card-header">
-                                <h2>Hardware Wiring &amp; Live TCP Log</h2>
+                                <h2>Inspected Hardware Wiring &amp; Live TCP Log</h2>
                                 <span class="badge badge-cyan">ESP-IDF 6.1.1</span>
                             </div>
                             <div class="table-wrap">
@@ -521,7 +947,7 @@
                                         <tr><td>Red Alert LED</td><td><code>GPIO 19</code></td><td>ON on <code>ALERT</code>, OFF on <code>SAFE</code></td></tr>
                                         <tr><td>SSD1306 OLED SDA</td><td><code>GPIO 21</code></td><td>I2C Data (address <code>0x3C</code>)</td></tr>
                                         <tr><td>SSD1306 OLED SCL</td><td><code>GPIO 22</code></td><td>I2C Clock (128&times;64 status screen)</td></tr>
-                                        <tr><td>Buzzer</td><td><em>None</em></td><td>Removed &ndash; two LEDs + OLED only</td></tr>
+                                        <tr><td>Buzzer</td><td><em>Not Installed</em></td><td>Not configured in current firmware (2 LEDs + OLED only)</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -531,7 +957,7 @@
                     </div>
                 </section>
 
-                <!-- 8. DATABASE MONITOR -->
+                <!-- 9. DATABASE MONITOR -->
                 <section id="page-database" class="page">
                     <div class="kpi-grid">
                         <div class="kpi-card accent-green">
@@ -554,15 +980,15 @@
 
                     <div class="card">
                         <div class="card-header">
-                            <h2>Live External MySQL Table Diagnostics</h2>
+                            <h2>Live MySQL Schema &amp; Table Diagnostics (All 14 Tables)</h2>
                             <span class="badge badge-cyan">Pooled JDBC + PreparedStatement</span>
                         </div>
-                        <p class="muted-text">Database credentials remain strictly inside Render environment variables (never exposed to the browser or committed to GitHub).</p>
+                        <p class="muted-text">Database credentials remain strictly inside Render environment variables or local <code>config.properties</code> (never exposed to browsers or committed to GitHub).</p>
                         <div class="table-wrap">
                             <table class="data-table">
                                 <thead>
                                     <tr>
-                                        <th>Table / View</th>
+                                        <th>Table</th>
                                         <th>Purpose</th>
                                         <th>Live Row Count</th>
                                         <th>Security Notes</th>
@@ -596,13 +1022,13 @@
                     </div>
                 </section>
 
-                <!-- 9. APPLICATION LOGS -->
+                <!-- 10. APPLICATION LOGS -->
                 <section id="page-logs" class="page">
                     <div class="card">
                         <div class="card-header wrap">
                             <div>
                                 <h2>Live Backend Application Logs</h2>
-                                <p class="muted-text">Real password-redacted runtime events streamed from the deployed Java backend.</p>
+                                <p class="muted-text">Real password-redacted runtime events streamed from the deployed Java 21 backend.</p>
                             </div>
                             <div class="toolbar">
                                 <select id="logLevelFilter" class="input-control" aria-label="Filter log level">
@@ -632,13 +1058,13 @@
                     </div>
                 </section>
 
-                <!-- 10. ADMIN & STAFF MANAGEMENT -->
+                <!-- 11. ADMIN & STAFF MANAGEMENT -->
                 <section id="page-staff" class="page">
                     <div class="card">
                         <div class="card-header wrap">
                             <div>
                                 <h2>Corporate Staff Directory (MySQL <code>employees</code>)</h2>
-                                <p class="muted-text">Add, edit, and remove employee records directly in the persistent cloud database.</p>
+                                <p class="muted-text">Add, edit, and remove employee records directly in the persistent database.</p>
                             </div>
                             <button id="openAddEmployeeBtn" class="btn btn-primary">+ Add Employee</button>
                         </div>
@@ -700,35 +1126,21 @@
                     </div>
                 </section>
 
-                <!-- 11. APPLICATION INFO -->
-                <section id="page-about" class="page">
-                    <div class="card">
-                        <div class="card-header">
-                            <h2>Live Cloud Backend Runtime Information</h2>
-                            <span class="badge badge-green">INDEPENDENT RENDER DOCKER API</span>
-                        </div>
-                        <div id="runtimeInfoGrid" class="info-kv-grid"></div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header">
-                            <h2>Independent Cloud Architecture (No Desktop JAR Required)</h2>
-                        </div>
-                        <p class="muted-text">
-                            GitHub Pages hosts the permanent HTTPS frontend, communicating directly over HTTPS with the containerized Java 21 REST backend running on Render and backed by a persistent external MySQL-compatible database. The web dashboard operates 24/7 even when your laptop is switched off or the desktop JAR is closed. An optional outbound HTTPS Laptop Bridge Agent (<code>./start-laptop-bridge.sh</code>) is only needed when you want physical ESP32 LED/OLED control or live local hotspot Nmap scans.
-                        </p>
-                        <div class="module-grid">
-                            <div class="module-item"><strong>Independent Docker Backend</strong><span>Java 21 Alpine container on Render with pooled JDBC, dynamic <code>$PORT</code>, and <code>/api/health</code></span></div>
-                            <div class="module-item"><strong>PBKDF2 Auth &amp; Rate Limiting</strong><span>MySQL-backed PBKDF2-SHA256 login, Bearer sessions, login rate limits, strict input validation</span></div>
-                            <div class="module-item"><strong>Persistent External MySQL</strong><span>Real persistent tables: <code>devices</code>, <code>employees</code>, <code>security_alerts</code>, <code>server_security_logs</code>, <code>enforcement_audit_logs</code>, <code>admins</code></span></div>
-                            <div class="module-item"><strong>Optional Hardware Bridge</strong><span>Outbound HTTPS agent (<code>X-WIFINEXUS-BRIDGE-TOKEN</code>) for physical ESP32 port 5000 &amp; Ubuntu Nmap</span></div>
-                            <div class="module-item"><strong>Preserved Desktop Swing JAR</strong><span>Standalone <code>WIFINEXUS.jar</code> + Eclipse <code>com.wifinexus.Main</code> remain completely independent</span></div>
-                            <div class="module-item"><strong>ESP32 + Android Companion</strong><span>ESP-IDF 6.1.1 (GPIO 18/19 LEDs + OLED, no buzzer) and Samsung Galaxy A16 5G APK preserved</span></div>
-                        </div>
-                    </div>
-                </section>
-
             </main>
+
+            <!-- Persistent Bottom Hardware Security Control Bar (Desktop Parity) -->
+            <footer id="bottomControlBar" class="bottom-control-bar hidden">
+                <div class="bottom-bar-status">
+                    <span id="footerEspBadge" class="badge badge-amber">ESP32: DISCONNECTED</span>
+                    <span id="footerSafetyBadge" class="badge badge-cyan">SAFETY: -</span>
+                    <span id="footerSyncNote" class="muted-text" style="font-size:0.76rem;">Live Java 21 SOC</span>
+                </div>
+                <div class="btn-row">
+                    <button id="footerSafeBtn" class="btn btn-success btn-sm" data-esp-cmd="SAFE">SAFE</button>
+                    <button id="footerAlertBtn" class="btn btn-danger btn-sm" data-esp-cmd="ALERT">ALERT</button>
+                    <button id="footerPingBtn" class="btn btn-secondary btn-sm" data-esp-cmd="PING">PING</button>
+                </div>
+            </footer>
         </div>
     </div>
 
@@ -736,20 +1148,62 @@
     <div id="connectModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
         <div class="modal-card">
             <div class="card-header">
-                <h2 id="connectModalTitle">WIFINEXUS Cloud Backend URL</h2>
+                <h2 id="connectModalTitle">WIFINEXUS Java Backend URL</h2>
                 <button class="icon-btn" data-close-modal="connectModal">&times;</button>
             </div>
             <p class="muted-text">
-                Enter the permanent HTTPS URL of your deployed Render Docker backend (e.g. <code>https://wifinexus-backend.onrender.com</code>). Do not enter a GitHub Pages URL.
+                Enter the permanent HTTPS URL of your deployed Render Docker backend (e.g. <code>https://wifinexus-backend.onrender.com</code>) or a local Java backend URL (<code>http://127.0.0.1:8085</code>) when testing locally. Do not enter a GitHub Pages URL.
             </p>
             <div class="form-group">
-                <label for="backendUrlInput">Backend API Base URL (HTTPS)</label>
+                <label for="backendUrlInput">Backend API Base URL</label>
                 <input id="backendUrlInput" type="url" class="input-control" placeholder="https://wifinexus-backend.onrender.com">
             </div>
             <div id="connectModalFeedback" class="form-feedback"></div>
             <div class="btn-row end">
                 <button id="useDefaultBackendBtn" class="btn btn-secondary">Use Published Config</button>
                 <button id="testConnectBtn" class="btn btn-primary">Save &amp; Test Connection</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Configure Risk Weights Modal (Exact Desktop Parity) -->
+    <div id="weightsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="weightsModalTitle">
+        <div class="modal-card">
+            <div class="card-header">
+                <h2 id="weightsModalTitle">Configure Network Risk Weights</h2>
+                <button class="icon-btn" data-close-modal="weightsModal">&times;</button>
+            </div>
+            <p class="muted-text">All 6 indicator weights are automatically normalized to 100% by the Java 21 <code>NetworkRiskEngine</code>.</p>
+            <div class="weights-form-grid">
+                <div class="form-group">
+                    <label for="wUnauthInput">Unauthorized Devices (%)</label>
+                    <input id="wUnauthInput" type="number" min="0" max="100" step="1" class="input-control" value="30">
+                </div>
+                <div class="form-group">
+                    <label for="wThreatsInput">Critical Threats (%)</label>
+                    <input id="wThreatsInput" type="number" min="0" max="100" step="1" class="input-control" value="25">
+                </div>
+                <div class="form-group">
+                    <label for="wSuspInput">Suspicious Behaviour (%)</label>
+                    <input id="wSuspInput" type="number" min="0" max="100" step="1" class="input-control" value="15">
+                </div>
+                <div class="form-group">
+                    <label for="wAuthInput">Auth Failures (%)</label>
+                    <input id="wAuthInput" type="number" min="0" max="100" step="1" class="input-control" value="10">
+                </div>
+                <div class="form-group">
+                    <label for="wAbnInput">Abnormal Connections (%)</label>
+                    <input id="wAbnInput" type="number" min="0" max="100" step="1" class="input-control" value="10">
+                </div>
+                <div class="form-group">
+                    <label for="wHealthInput">System Security Health (%)</label>
+                    <input id="wHealthInput" type="number" min="0" max="100" step="1" class="input-control" value="10">
+                </div>
+            </div>
+            <div id="weightsModalFeedback" class="form-feedback"></div>
+            <div class="btn-row end">
+                <button class="btn btn-secondary" data-close-modal="weightsModal">Cancel</button>
+                <button id="saveWeightsBtn" class="btn btn-primary">Apply &amp; Recalculate</button>
             </div>
         </div>
     </div>
@@ -797,6 +1251,9 @@
                 <select id="devStatusInput" class="input-control">
                     <option value="AUTHORIZED">AUTHORIZED</option>
                     <option value="UNAUTHORIZED">UNAUTHORIZED</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                    <option value="BLOCKED">BLOCKED</option>
+                    <option value="UNVERIFIED">UNVERIFIED</option>
                 </select>
             </div>
             <div id="deviceModalFeedback" class="form-feedback"></div>
@@ -849,6 +1306,6 @@
 
     <div id="toast" class="toast hidden" role="alert"></div>
 
-    <script src="./app.js?v=5"></script>
+    <script src="./app.js?v=6"></script>
 </body>
 </html>

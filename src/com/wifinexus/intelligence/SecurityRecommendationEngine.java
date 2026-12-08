@@ -184,7 +184,7 @@ public final class SecurityRecommendationEngine {
                     "INFO",
                     "Access Point Capability",
                     "AP Enforcement Mode: BLOCKING UNAVAILABLE (Monitoring Only)",
-                    "Generated because the current access point (e.g., Samsung Galaxy A16 5G hotspot) does not expose an automated client-blocking API. Real-time detection, alerting, and ESP32 LED/buzzer warnings remain active; pair a managed AP/router or companion controller for automated client disconnection.",
+                    "Generated because the current access point (e.g., Samsung Galaxy A16 5G hotspot) does not expose an automated client-blocking API. Real-time detection, alerting, and ESP32 LED/OLED warnings remain active; pair a managed AP/router or companion controller for automated client disconnection.",
                     "Access Point"
             ));
         }

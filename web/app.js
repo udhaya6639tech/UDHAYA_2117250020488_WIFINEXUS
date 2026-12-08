@@ -2,7 +2,7 @@
     "use strict";
 
     // =========================================================================
-    // LIVE-ONLY APPLICATION STATE (Zero Simulated / Demo Data, Zero Localhost Defaults)
+    // LIVE-ONLY APPLICATION STATE (Zero Simulated / Demo Data, Java-Only Logic)
     // =========================================================================
     const STORAGE_KEY_URL = "wifinexus_custom_backend_url";
     const STORAGE_KEY_PUBLISHED = "wifinexus_last_published_url";
@@ -10,17 +10,23 @@
     const SESSION_KEY_USER = "wifinexus_session_user";
 
     const state = {
-        connectionState: "DISCONNECTED", // CONNECTED | DISCONNECTED | BACKEND_UNAVAILABLE
+        connectionState: "CONNECTING", // CONNECTING | CONNECTED | DISCONNECTED | BACKEND_UNAVAILABLE
+        lastErrorMessage: "",
+        reconnectAttempt: 0,
+        reconnectCountdown: 0,
         authenticated: false,
         username: sessionStorage.getItem(SESSION_KEY_USER) || "",
         sessionToken: sessionStorage.getItem(SESSION_KEY_TOKEN) || "",
         publishedBackendUrl: "",
         backendUrl: "",
         currentPage: "overview",
+        intelPeriod: "HOURLY",
         editingDeviceId: null,
         editingEmployeeId: null,
         health: null,
         overview: null,
+        intelligence: null,
+        hotspot: null,
         devices: [],
         alerts: [],
         network: null,
@@ -34,18 +40,22 @@
         info: null
     };
 
+    let reconnectTimer = null;
+    let countdownTimer = null;
+    let probeInFlight = false;
+
     const PAGE_META = {
-        overview: ["Overview Dashboard", "Live Cloud Java API, Persistent External MySQL, and Global Security State"],
-        devices: ["Wi-Fi Devices", "Manage real MySQL devices with honest AP enforcement states"],
-        accesslists: ["Authorized & Unauthorized Lists", "Live policy view backed by persistent cloud MySQL"],
-        network: ["Network Monitor", "Live Ubuntu Nmap discovery relayed via optional Laptop Bridge Agent"],
+        overview: ["Overview Dashboard", "Corporate Wi-Fi Security Operations Center · Live Java 21 Backend & MySQL Telemetry"],
+        intelligence: ["Risk Intelligence", "Weighted 6-Indicator Java Risk Engine, Device Risk/Trust, Behaviour & Threat Impact Analysis"],
+        hotspot: ["Hotspot Clients", "Live Connected Hotspot Device Discovery, Automatic MySQL Verification & Connection History"],
+        devices: ["Wi-Fi Devices", "Manage real MySQL devices with honest Access Point enforcement states"],
+        network: ["Network Monitor", "Live Ubuntu Nmap subnet discovery relayed via authorized Laptop Bridge Agent"],
         alerts: ["Security Alerts", "Track and resolve live MySQL security incidents"],
-        server: ["Server Monitor", "Live Docker Java API telemetry, JDBC pool stats, and TCP security logs"],
-        esp32: ["ESP32 Controls", "Physical ESP32-WROOM-32 TCP port 5000 status & GPIO 18/19 LED controls"],
-        database: ["Database Monitor", "Live external MySQL health, table counts, and enforcement audit trail"],
-        logs: ["Application Logs", "Real password-redacted backend logs from the cloud Java server"],
-        staff: ["Admin & Staff Management", "Manage corporate employees and PBKDF2 administrator accounts in MySQL"],
-        about: ["Application Information", "Live Render Docker runtime metadata & independent cloud architecture"]
+        server: ["Server Monitor", "Live Java 21 API telemetry, JDBC pool stats, TCP connection audit logs & runtime info"],
+        esp32: ["ESP32 Controls", "Physical ESP32-WROOM-32 TCP port 5000 status & GPIO 18/19 LED controls (OLED only, no buzzer)"],
+        database: ["Database Monitor", "Live MySQL health, all 14 schema tables, and enforcement audit trail"],
+        logs: ["Application Logs", "Real password-redacted runtime logs streamed from the Java 21 backend"],
+        staff: ["Admin & Staff", "Manage corporate employees and PBKDF2-SHA256 administrator accounts in MySQL"]
     };
 
     const $ = (id) => document.getElementById(id);
@@ -66,12 +76,41 @@
         showToast._t = setTimeout(() => toast.classList.add("hidden"), 4500);
     }
 
+    function fmtPct(v) {
+        if (v === null || v === undefined || Number.isNaN(Number(v)) || Number(v) < 0) {
+            return "N/A";
+        }
+        return `${Number(v).toFixed(1)}%`;
+    }
+
+    function colorForClassification(cls) {
+        switch (String(cls || "").toUpperCase()) {
+            case "SAFE": return "#2ed582";
+            case "LOW": return "#00d4e8";
+            case "MEDIUM": return "#ffc14a";
+            case "HIGH": return "#ff8c42";
+            case "CRITICAL": return "#ff5263";
+            default: return "#94a6c0";
+        }
+    }
+
+    function badgeClassForLevel(level) {
+        const u = String(level || "").toUpperCase();
+        if (u === "SAFE" || u === "LIVE" || u === "AUTHORIZED" || u === "CONNECTED" || u === "RECONNECTED" || u === "INFO") return "badge-green";
+        if (u === "LOW") return "badge-cyan";
+        if (u === "MEDIUM" || u === "SUSPENDED" || u === "UNKNOWN" || u === "UNVERIFIED" || u === "DISCONNECTED") return "badge-amber";
+        if (u === "HIGH") return "badge-orange";
+        if (u === "BLOCKED") return "badge-blocked";
+        if (u === "CRITICAL" || u.includes("UNAUTHORIZED") || u.includes("UNREGISTERED") || u.includes("REPEAT")) return "badge-danger";
+        return "badge-muted";
+    }
+
     function formatEnforcementBadge(enfStatus) {
         const code = String(enfStatus || "MONITORING_ONLY").toUpperCase();
         if (code === "ENFORCED_ALLOW") {
             return '<span class="badge badge-green">NETWORK ENFORCEMENT SUCCESSFUL</span>';
         }
-        if (code === "ENFORCED_BLOCK") {
+        if (code === "ENFORCED_BLOCK" || code.includes("CONFIRMED BY AP")) {
             return '<span class="badge badge-danger">NETWORK ENFORCEMENT SUCCESSFUL (DENIED)</span>';
         }
         if (code === "ENFORCEMENT_FAILED") {
@@ -80,14 +119,16 @@
         if (code === "ENFORCEMENT_PENDING") {
             return '<span class="badge badge-cyan">ENFORCEMENT PENDING</span>';
         }
-        return '<span class="badge badge-amber">MONITORING ONLY</span>';
+        return `<span class="badge badge-amber">${esc(code.replace(/_/g, " "))}</span>`;
     }
 
     // Prevent HTTP 405 from ever posting to static GitHub Pages or malformed URLs
     function normalizeValidBackendUrl(raw) {
         if (!raw || typeof raw !== "string") return "";
         const cleaned = raw.trim().replace(/\/+$/, "");
-        if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(cleaned)) {
+        const isHttps = /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(cleaned);
+        const isLocalHttp = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(cleaned);
+        if (!isHttps && !isLocalHttp) {
             return "";
         }
         try {
@@ -141,12 +182,12 @@
     }
 
     // =========================================================================
-    // LIVE REST API CLIENT
+    // LIVE REST API CLIENT & AUTO-RECONNECT SCHEDULER
     // =========================================================================
-    async function apiFetch(path, options = {}, timeoutMs = 20000) {
+    async function apiFetch(path, options = {}, timeoutMs = 25000) {
         const base = normalizeValidBackendUrl(state.backendUrl);
         if (!base) {
-            const err = new Error("No valid HTTPS cloud backend URL configured (GitHub Pages cannot handle API POST requests).");
+            const err = new Error("No valid Java backend URL configured (GitHub Pages cannot handle API POST requests).");
             err.isNetworkError = true;
             throw err;
         }
@@ -173,12 +214,15 @@
                 const err = new Error(data.error || `HTTP ${resp.status}`);
                 err.status = resp.status;
                 err.payload = data;
+                if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
+                    err.isTransient = true;
+                }
                 throw err;
             }
             return data;
         } catch (err) {
             if (err.name === "AbortError") {
-                const timeoutErr = new Error("Request timed out waiting for the Render Java backend (free tier may be waking up).");
+                const timeoutErr = new Error("Timed out waiting for Render Java backend (free tier may be waking from sleep).");
                 timeoutErr.isNetworkError = true;
                 throw timeoutErr;
             }
@@ -191,6 +235,41 @@
         }
     }
 
+    function cancelReconnectTimers() {
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        if (countdownTimer) {
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+        }
+        state.reconnectCountdown = 0;
+    }
+
+    function scheduleAutoReconnect() {
+        cancelReconnectTimers();
+        if (!normalizeValidBackendUrl(state.backendUrl)) {
+            return;
+        }
+        state.reconnectAttempt = Math.min(state.reconnectAttempt + 1, 6);
+        const delaySec = Math.min(30, 5 * state.reconnectAttempt);
+        state.reconnectCountdown = delaySec;
+        renderChrome();
+
+        countdownTimer = setInterval(() => {
+            if (state.reconnectCountdown > 1) {
+                state.reconnectCountdown -= 1;
+                renderChrome();
+            }
+        }, 1000);
+
+        reconnectTimer = setTimeout(() => {
+            cancelReconnectTimers();
+            probeBackendAndSync();
+        }, delaySec * 1000);
+    }
+
     function clearSession() {
         state.authenticated = false;
         state.sessionToken = "";
@@ -201,6 +280,8 @@
 
     function clearOperationalData() {
         state.overview = null;
+        state.intelligence = null;
+        state.hotspot = null;
         state.devices = [];
         state.alerts = [];
         state.network = null;
@@ -215,24 +296,37 @@
     }
 
     // =========================================================================
-    // HEALTH CHECK & LIVE DATA SYNC (ALL 9 DESKTOP MODULES)
+    // HEALTH CHECK & LIVE DATA SYNC (ALL 11 DESKTOP SOC MODULES)
     // =========================================================================
     async function probeBackendAndSync() {
+        if (probeInFlight) return state.connectionState === "CONNECTED";
         if (!normalizeValidBackendUrl(state.backendUrl)) {
             state.health = null;
             state.connectionState = "BACKEND_UNAVAILABLE";
+            state.lastErrorMessage = "Backend URL is not configured.";
             clearOperationalData();
             renderAll();
             return false;
         }
+
+        probeInFlight = true;
+        cancelReconnectTimers();
+        if (state.connectionState !== "CONNECTED") {
+            state.connectionState = "CONNECTING";
+            renderChrome();
+        }
+
         try {
-            const health = await apiFetch("/api/health", { method: "GET" }, 30000);
+            // 55s timeout to tolerate Render Free-tier cold start cleanly
+            const health = await apiFetch("/api/health", { method: "GET" }, 55000);
             state.health = health;
             state.connectionState = "CONNECTED";
+            state.lastErrorMessage = "";
+            state.reconnectAttempt = 0;
 
             if (state.sessionToken) {
                 try {
-                    const me = await apiFetch("/api/auth/me", { method: "GET" }, 12000);
+                    const me = await apiFetch("/api/auth/me", { method: "GET" }, 15000);
                     state.authenticated = Boolean(me.authenticated);
                     state.username = me.username || state.username;
                     sessionStorage.setItem(SESSION_KEY_USER, state.username);
@@ -248,12 +342,16 @@
                 renderAll();
             }
             return true;
-        } catch (_) {
+        } catch (err) {
             state.health = null;
             state.connectionState = "BACKEND_UNAVAILABLE";
+            state.lastErrorMessage = err.message || "Could not reach backend.";
             clearOperationalData();
             renderAll();
+            scheduleAutoReconnect();
             return false;
+        } finally {
+            probeInFlight = false;
         }
     }
 
@@ -263,11 +361,14 @@
             return;
         }
         try {
+            const periodParam = encodeURIComponent(state.intelPeriod || "HOURLY");
             const [
-                overview, devRes, alertRes, netRes, srvRes,
+                overview, intelRes, hsRes, devRes, alertRes, netRes, srvRes,
                 espRes, dbRes, auditRes, logsRes, empRes, admRes, infoRes
             ] = await Promise.all([
                 apiFetch("/api/overview"),
+                apiFetch(`/api/intelligence?period=${periodParam}`).catch(() => null),
+                apiFetch("/api/hotspot").catch(() => null),
                 apiFetch("/api/devices"),
                 apiFetch("/api/alerts"),
                 apiFetch("/api/network"),
@@ -282,7 +383,11 @@
             ]);
 
             state.connectionState = "CONNECTED";
+            state.lastErrorMessage = "";
+            state.reconnectAttempt = 0;
             state.overview = overview;
+            state.intelligence = intelRes;
+            state.hotspot = hsRes;
             state.devices = devRes.devices || [];
             state.alerts = alertRes.alerts || [];
             state.network = netRes;
@@ -296,9 +401,11 @@
             state.info = infoRes;
             renderAll();
         } catch (err) {
-            if (err.isNetworkError) {
+            if (err.isNetworkError || err.isTransient) {
                 state.connectionState = "BACKEND_UNAVAILABLE";
+                state.lastErrorMessage = err.message || "Lost connection to Java backend.";
                 clearOperationalData();
+                scheduleAutoReconnect();
             } else if (err.status === 401) {
                 state.connectionState = "CONNECTED";
                 clearSession();
@@ -320,7 +427,7 @@
         const btn = $("setupSubmitBtn");
 
         btn.disabled = true;
-        fb.textContent = "Creating initial administrator in cloud MySQL...";
+        fb.textContent = "Creating initial administrator in MySQL...";
         try {
             await apiFetch("/api/auth/setup", {
                 method: "POST",
@@ -350,7 +457,7 @@
         }
 
         btn.disabled = true;
-        btn.textContent = "Verifying with Render Java Backend...";
+        btn.textContent = "Verifying with Java Backend...";
         fb.textContent = "";
 
         try {
@@ -369,9 +476,11 @@
             await syncAllLiveData();
             showToast(`Signed in as ${res.username}.`);
         } catch (err) {
-            if (err.isNetworkError) {
+            if (err.isNetworkError || err.isTransient) {
                 state.connectionState = "BACKEND_UNAVAILABLE";
+                state.lastErrorMessage = err.message;
                 fb.textContent = `BACKEND UNAVAILABLE: ${err.message}`;
+                scheduleAutoReconnect();
             } else {
                 fb.textContent = err.message || "Authentication failed.";
             }
@@ -393,6 +502,101 @@
         state.connectionState = state.health ? "CONNECTED" : "DISCONNECTED";
         renderAll();
         showToast("Signed out of WIFINEXUS.");
+    }
+
+    // =========================================================================
+    // RISK INTELLIGENCE & HOTSPOT ACTIONS (JAVA-ONLY BACKEND)
+    // =========================================================================
+    async function handleIntelRecalculate() {
+        const btn = $("intelRecalcBtn");
+        btn.disabled = true;
+        btn.textContent = "Calculating...";
+        try {
+            const res = await apiFetch("/api/intelligence/recalculate", {
+                method: "POST",
+                body: JSON.stringify({ period: state.intelPeriod })
+            }, 30000);
+            state.intelligence = res;
+            await syncAllLiveData();
+            showToast("Risk intelligence recalculated by Java engine and saved to MySQL.");
+        } catch (err) {
+            showToast(`Recalculation failed: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Recalculate Now";
+        }
+    }
+
+    function openWeightsModal() {
+        const w = state.intelligence && state.intelligence.assessment && state.intelligence.assessment.weights;
+        if (w) {
+            $("wUnauthInput").value = Math.round(w.unauthorizedDevices);
+            $("wThreatsInput").value = Math.round(w.criticalThreats);
+            $("wSuspInput").value = Math.round(w.suspiciousBehaviour);
+            $("wAuthInput").value = Math.round(w.authFailures);
+            $("wAbnInput").value = Math.round(w.abnormalPatterns);
+            $("wHealthInput").value = Math.round(w.systemHealth);
+        }
+        $("weightsModalFeedback").textContent = "";
+        $("weightsModal").classList.remove("hidden");
+    }
+
+    async function handleSaveWeights() {
+        const fb = $("weightsModalFeedback");
+        const btn = $("saveWeightsBtn");
+        btn.disabled = true;
+        fb.textContent = "Updating weights in Java NetworkRiskEngine...";
+        try {
+            const payload = {
+                unauthorizedDevices: Number($("wUnauthInput").value),
+                criticalThreats: Number($("wThreatsInput").value),
+                suspiciousBehaviour: Number($("wSuspInput").value),
+                authFailures: Number($("wAuthInput").value),
+                abnormalPatterns: Number($("wAbnInput").value),
+                systemHealth: Number($("wHealthInput").value),
+                period: state.intelPeriod
+            };
+            const res = await apiFetch("/api/intelligence/weights", {
+                method: "POST",
+                body: JSON.stringify(payload)
+            }, 30000);
+            state.intelligence = res;
+            $("weightsModal").classList.add("hidden");
+            await syncAllLiveData();
+            showToast("Updated 6 risk indicator weights (auto-normalized to 100%).");
+        } catch (err) {
+            fb.textContent = err.message || "Could not update weights.";
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleIntelPeriodChange() {
+        state.intelPeriod = $("intelPeriodSelect").value || "HOURLY";
+        try {
+            const res = await apiFetch(`/api/intelligence?period=${encodeURIComponent(state.intelPeriod)}`);
+            state.intelligence = res;
+            renderIntelligence();
+        } catch (err) {
+            showToast(`Could not load ${state.intelPeriod} trend: ${err.message}`);
+        }
+    }
+
+    async function handleHotspotPoll() {
+        const btn = $("hsRefreshBtn");
+        btn.disabled = true;
+        btn.textContent = "Polling...";
+        try {
+            const res = await apiFetch("/api/hotspot/poll", { method: "POST", body: "{}" }, 30000);
+            state.hotspot = res;
+            await syncAllLiveData();
+            showToast("Hotspot discovery poll completed.");
+        } catch (err) {
+            showToast(`Hotspot poll failed: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Poll Hotspot Now";
+        }
     }
 
     // =========================================================================
@@ -443,14 +647,14 @@
         }
     }
 
-    function openDeviceModal(existing = null) {
+    function openDeviceModal(existing = null, prefill = null) {
         state.editingDeviceId = existing ? existing.deviceId : null;
         $("deviceModalTitle").textContent = existing ? `Edit Device (${existing.deviceId})` : "Register Wi-Fi Device";
         $("devIdInput").value = existing ? existing.deviceId : "";
         $("devIdInput").disabled = Boolean(existing);
-        $("devNameInput").value = existing ? existing.deviceName : "";
-        $("devIpInput").value = existing ? existing.ipAddress : "";
-        $("devMacInput").value = existing ? (existing.macAddress || "") : "";
+        $("devNameInput").value = existing ? existing.deviceName : (prefill && prefill.name ? prefill.name : "");
+        $("devIpInput").value = existing ? existing.ipAddress : (prefill && prefill.ip ? prefill.ip : "");
+        $("devMacInput").value = existing ? (existing.macAddress || "") : (prefill && prefill.mac ? prefill.mac : "");
         $("devTypeInput").value = existing ? (existing.deviceType || "Other") : "Laptop";
         $("devStatusInput").value = existing ? existing.authorizationStatus : "AUTHORIZED";
         $("deviceModalFeedback").textContent = "";
@@ -618,17 +822,17 @@
 
     async function handleEsp32Command(command) {
         const fb = $("espCmdFeedback");
-        fb.textContent = `Sending ${command} to physical ESP32...`;
+        if (fb) fb.textContent = `Sending ${command} through authenticated Java backend to ESP32...`;
         try {
             const res = await apiFetch("/api/esp32/command", {
                 method: "POST",
                 body: JSON.stringify({ command })
             }, 15000);
-            fb.textContent = `Confirmed: Sent ${res.command} to ESP32 (${res.esp32Ip || "hardware"}).`;
+            if (fb) fb.textContent = `Confirmed: Sent ${res.command} to ESP32 (${res.esp32Ip || "hardware"}).`;
             showToast(`ESP32 command confirmed: ${res.command}`);
             await syncAllLiveData();
         } catch (err) {
-            fb.textContent = `Command rejected: ${err.message}`;
+            if (fb) fb.textContent = `Command rejected: ${err.message}`;
             showToast(`ESP32 command failed: ${err.message}`);
         }
     }
@@ -644,7 +848,7 @@
     }
 
     // =========================================================================
-    // NAVIGATION
+    // NAVIGATION & SUB-TABS
     // =========================================================================
     function switchPage(pageId) {
         state.currentPage = pageId;
@@ -662,6 +866,24 @@
         closeMobileSidebar();
     }
 
+    function switchIntelTab(tabId) {
+        document.querySelectorAll("[data-intel-tab]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.intelTab === tabId);
+        });
+        document.querySelectorAll("#page-intelligence .tab-panel").forEach((p) => {
+            p.classList.toggle("active", p.id === `intel-tab-${tabId}`);
+        });
+    }
+
+    function switchHotspotTab(tabId) {
+        document.querySelectorAll("[data-hs-tab]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.hsTab === tabId);
+        });
+        document.querySelectorAll("#page-hotspot .tab-panel").forEach((p) => {
+            p.classList.toggle("active", p.id === `hs-tab-${tabId}`);
+        });
+    }
+
     function openMobileSidebar() {
         $("sidebar").classList.add("open");
         $("mobileOverlay").classList.add("visible");
@@ -673,21 +895,133 @@
     }
 
     // =========================================================================
-    // RENDERING (Strictly Real Backend Data)
+    // SVG CHART RENDERERS (Pure Presentation of Java-Computed Telemetry)
+    // =========================================================================
+    function renderRadialGaugeSvg(value, statusText, available, isSafety) {
+        const cx = 78;
+        const cy = 72;
+        const r = 52;
+        const startAngle = 150; // degrees (bottom-left)
+        const totalSweep = 240; // degrees clockwise to bottom-right
+
+        function polar(angleDeg) {
+            const rad = (angleDeg * Math.PI) / 180;
+            return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+        }
+        function arcPath(startDeg, sweepDeg) {
+            const endDeg = startDeg + sweepDeg;
+            const [x1, y1] = polar(startDeg);
+            const [x2, y2] = polar(endDeg);
+            const largeArc = sweepDeg > 180 ? 1 : 0;
+            return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        }
+
+        let arcColor = "#94a6c0";
+        if (available) {
+            if (isSafety) {
+                arcColor = value >= 80 ? "#2ed582" : (value >= 60 ? "#00d4e8" : (value >= 40 ? "#ffc14a" : "#ff5263"));
+            } else {
+                arcColor = colorForClassification(statusText);
+            }
+        }
+
+        const clamped = available ? Math.max(0, Math.min(100, Number(value))) : 0;
+        const sweep = (clamped / 100) * totalSweep;
+        const valText = available ? `${clamped.toFixed(1)}%` : "N/A";
+        const subText = available ? String(statusText || "UNKNOWN") : "INSUFFICIENT DATA";
+
+        return `
+            <svg class="gauge-svg" viewBox="0 0 156 132" role="img" aria-label="${esc(valText)} ${esc(subText)}">
+                <path d="${arcPath(startAngle, totalSweep)}" fill="none" stroke="#283652" stroke-width="12" stroke-linecap="round"></path>
+                ${available && sweep > 0.4
+                    ? `<path d="${arcPath(startAngle, sweep)}" fill="none" stroke="${arcColor}" stroke-width="12" stroke-linecap="round"></path>`
+                    : ""}
+                <text x="${cx}" y="${cy + 5}" text-anchor="middle" fill="${available ? "#ecf3fc" : "#ffc14a"}" font-size="${available ? "22" : "17"}" font-weight="800" font-family="sans-serif">${esc(valText)}</text>
+                <text x="${cx}" y="122" text-anchor="middle" fill="${arcColor}" font-size="10" font-weight="700" font-family="sans-serif">${esc(subText)}</text>
+            </svg>
+        `;
+    }
+
+    function renderTrendChartSvg(points) {
+        if (!points || points.length === 0) {
+            return '<span class="muted-text">No historical risk snapshots recorded for this time period yet. Click <strong>Recalculate Now</strong> to record a live baseline.</span>';
+        }
+        const W = 520;
+        const H = 180;
+        const padL = 36;
+        const padR = 14;
+        const padT = 16;
+        const padB = 30;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+
+        const n = points.length;
+        const xFor = (i) => n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
+        const yFor = (val) => padT + plotH - (Math.max(0, Math.min(100, Number(val || 0))) / 100) * plotH;
+
+        const safetyPts = points.map((p, i) => `${xFor(i).toFixed(1)},${yFor(p.safetyPercentage).toFixed(1)}`).join(" ");
+        const riskPts = points.map((p, i) => `${xFor(i).toFixed(1)},${yFor(p.riskPercentage).toFixed(1)}`).join(" ");
+
+        const gridLines = [0, 25, 50, 75, 100].map((v) => {
+            const y = yFor(v).toFixed(1);
+            return `
+                <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#233758" stroke-dasharray="3 3" stroke-width="1"></line>
+                <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" fill="#94a6c0" font-size="9">${v}%</text>
+            `;
+        }).join("");
+
+        const dots = points.map((p, i) => {
+            const x = xFor(i).toFixed(1);
+            const ys = yFor(p.safetyPercentage).toFixed(1);
+            const yr = yFor(p.riskPercentage).toFixed(1);
+            return `
+                <circle cx="${x}" cy="${ys}" r="3.2" fill="#2ed582"><title>${esc(p.periodLabel)} Safety: ${fmtPct(p.safetyPercentage)}</title></circle>
+                <circle cx="${x}" cy="${yr}" r="3.2" fill="#ff5263"><title>${esc(p.periodLabel)} Risk: ${fmtPct(p.riskPercentage)}</title></circle>
+            `;
+        }).join("");
+
+        const labelStep = Math.max(1, Math.ceil(n / 5));
+        const xLabels = points.map((p, i) => {
+            if (i % labelStep !== 0 && i !== n - 1) return "";
+            const lbl = String(p.periodLabel || "").slice(-11);
+            return `<text x="${xFor(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#94a6c0" font-size="9">${esc(lbl)}</text>`;
+        }).join("");
+
+        return `
+            <svg class="trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Historical Safety and Risk Trend Chart">
+                ${gridLines}
+                ${n > 1 ? `<polyline fill="none" stroke="#2ed582" stroke-width="2.4" points="${safetyPts}"></polyline>` : ""}
+                ${n > 1 ? `<polyline fill="none" stroke="#ff5263" stroke-width="2.4" points="${riskPts}"></polyline>` : ""}
+                ${dots}
+                ${xLabels}
+                <circle cx="${padL + 8}" cy="8" r="3.5" fill="#2ed582"></circle>
+                <text x="${padL + 16}" y="11" fill="#2ed582" font-size="9.5" font-weight="700">Safety %</text>
+                <circle cx="${padL + 78}" cy="8" r="3.5" fill="#ff5263"></circle>
+                <text x="${padL + 86}" y="11" fill="#ff5263" font-size="9.5" font-weight="700">Risk %</text>
+            </svg>
+        `;
+    }
+
+    // =========================================================================
+    // RENDERING (Strictly Real Java Backend Data)
     // =========================================================================
     function renderAll() {
         renderChrome();
         if (!state.authenticated || state.connectionState !== "CONNECTED") {
             $("authGate").classList.remove("hidden");
             $("dashboardMain").classList.add("hidden");
+            $("bottomControlBar").classList.add("hidden");
             renderAuthGate();
             return;
         }
         $("authGate").classList.add("hidden");
         $("dashboardMain").classList.remove("hidden");
+        $("bottomControlBar").classList.remove("hidden");
+
         renderOverview();
+        renderIntelligence();
+        renderHotspot();
         renderDevices();
-        renderAccessLists();
         renderNetwork();
         renderAlerts();
         renderServer();
@@ -695,22 +1029,23 @@
         renderDatabase();
         renderAppLogs();
         renderStaff();
-        renderAbout();
+        renderBottomBar();
     }
 
     function renderChrome() {
         const connected = state.connectionState === "CONNECTED";
+        const connecting = state.connectionState === "CONNECTING";
         const unavailable = state.connectionState === "BACKEND_UNAVAILABLE";
 
         const connLabel = connected
             ? (state.authenticated ? "CONNECTED" : "CONNECTED · SIGN IN")
-            : (unavailable ? "BACKEND UNAVAILABLE" : "DISCONNECTED");
+            : (connecting ? "CONNECTING..." : (unavailable ? "BACKEND UNAVAILABLE" : "DISCONNECTED"));
 
         $("modePill").textContent = connLabel;
-        $("modePill").className = "status-pill " + (connected ? "pill-live" : "pill-alert");
+        $("modePill").className = "status-pill " + (connected ? "pill-live" : (connecting ? "pill-demo" : "pill-alert"));
 
         $("sidebarModeText").textContent = connLabel;
-        $("sidebarModeText").className = "mini-value " + (connected ? "text-green" : "text-red");
+        $("sidebarModeText").className = "mini-value " + (connected ? "text-green" : (connecting ? "text-amber" : "text-red"));
         $("sidebarUserText").textContent = state.authenticated ? `Admin: ${state.username}` : "Not signed in";
         $("logoutBtn").classList.toggle("hidden", !state.authenticated);
 
@@ -718,43 +1053,74 @@
         if (connected && state.authenticated) {
             const bridgeNote = state.overview && state.overview.cloudMode
                 ? (state.overview.bridgeConnected
-                        ? ` · Optional Bridge CONNECTED (${esc(state.overview.bridgeHost)})`
-                        : " · Optional Hardware Bridge OFFLINE (Cloud DB & Web SOC active 24/7)")
-                : "";
+                        ? ` · Laptop Bridge CONNECTED (${esc(state.overview.bridgeHost)})`
+                        : " · Laptop Bridge OFFLINE (Cloud Java API & MySQL active 24/7)")
+                : " · Direct Local Java Backend";
             banner.className = "mode-banner mode-banner-live";
             banner.querySelector(".mode-banner-text").innerHTML =
-                `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Independent Render Java REST API + External MySQL${bridgeNote}.`;
+                `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Live Java 21 REST Backend + Persistent MySQL${bridgeNote}.`;
         } else if (connected && !state.authenticated) {
             banner.className = "mode-banner mode-banner-warn";
             banner.querySelector(".mode-banner-text").innerHTML =
                 `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Sign in with your MySQL administrator account to operate WIFINEXUS.`;
+        } else if (connecting) {
+            banner.className = "mode-banner mode-banner-warn";
+            banner.querySelector(".mode-banner-text").innerHTML =
+                `<strong>CONNECTING TO ${esc(state.backendUrl || "BACKEND")}...</strong> Waiting for Java 21 backend (Render free tier may take 30&ndash;60s on cold start).`;
         } else {
+            const retryText = state.reconnectCountdown > 0 ? ` Auto-retrying in ${state.reconnectCountdown}s...` : "";
             banner.className = "mode-banner mode-banner-error";
             banner.querySelector(".mode-banner-text").innerHTML =
-                `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> Cannot reach the deployed WIFINEXUS Java API. No simulated data is displayed.`;
+                `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> ${esc(state.lastErrorMessage || "Cannot reach deployed Java API.")}${retryText}`;
         }
 
         if (connected && state.authenticated && state.overview) {
             const safe = Boolean(state.overview.globalSafe);
             $("globalSecurityPill").textContent = safe ? "● NETWORK SAFE" : "● " + state.overview.globalSummary;
             $("globalSecurityPill").className = "status-pill " + (safe ? "pill-safe" : "pill-alert");
+
+            $("headerApPill").classList.remove("hidden");
+            $("headerApPill").textContent = state.overview.apSupportsEnforcement
+                ? `AP: ${state.overview.apMode}`
+                : "AP: MONITORING ONLY";
+            $("headerApPill").className = "status-pill " + (state.overview.apSupportsEnforcement ? "pill-live" : "pill-demo");
+
             const openAlerts = Number(state.overview.unresolvedAlerts || 0);
             $("navAlertBadge").textContent = String(openAlerts);
             $("navAlertBadge").className = "badge " + (openAlerts > 0 ? "badge-danger" : "badge-green");
+
+            if (state.overview.riskDataAvailable) {
+                $("navRiskBadge").textContent = fmtPct(state.overview.riskPercentage);
+                $("navRiskBadge").className = "badge " + badgeClassForLevel(state.overview.riskClassification);
+            } else {
+                $("navRiskBadge").textContent = "N/A";
+                $("navRiskBadge").className = "badge badge-muted";
+            }
+
+            const hsUnauth = Number(state.overview.liveHotspotUnauthorized || 0);
+            const hsLive = Number(state.overview.liveHotspotClients || 0);
+            $("navHotspotBadge").textContent = hsUnauth > 0 ? `${hsUnauth}!` : String(hsLive);
+            $("navHotspotBadge").className = "badge " + (hsUnauth > 0 ? "badge-danger" : (hsLive > 0 ? "badge-cyan" : "badge-muted"));
         } else {
-            $("globalSecurityPill").textContent = unavailable ? "● BACKEND UNAVAILABLE" : "● DISCONNECTED";
-            $("globalSecurityPill").className = "status-pill pill-alert";
+            $("headerApPill").classList.add("hidden");
+            $("globalSecurityPill").textContent = connecting ? "● CONNECTING" : (unavailable ? "● BACKEND UNAVAILABLE" : "● DISCONNECTED");
+            $("globalSecurityPill").className = "status-pill " + (connecting ? "pill-demo" : "pill-alert");
             $("navAlertBadge").textContent = "-";
             $("navAlertBadge").className = "badge badge-muted";
+            $("navRiskBadge").textContent = "-";
+            $("navRiskBadge").className = "badge badge-muted";
+            $("navHotspotBadge").textContent = "-";
+            $("navHotspotBadge").className = "badge badge-muted";
         }
     }
 
     function renderAuthGate() {
         const h = state.health;
         const connected = state.connectionState === "CONNECTED" && h;
+        const connecting = state.connectionState === "CONNECTING";
 
-        $("authBackendBadge").textContent = connected ? "BACKEND: CONNECTED" : "BACKEND: UNAVAILABLE";
-        $("authBackendBadge").className = "badge " + (connected ? "badge-green" : "badge-danger");
+        $("authBackendBadge").textContent = connected ? "BACKEND: CONNECTED" : (connecting ? "BACKEND: CONNECTING..." : "BACKEND: UNAVAILABLE");
+        $("authBackendBadge").className = "badge " + (connected ? "badge-green" : (connecting ? "badge-amber" : "badge-danger"));
 
         $("authDbBadge").textContent = connected
             ? (h.databaseConnected ? `MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "MYSQL: DISCONNECTED")
@@ -774,8 +1140,11 @@
             : "ESP32: UNKNOWN";
         $("authEspBadge").className = "badge " + (connected ? (h.esp32Connected ? "badge-green" : "badge-amber") : "badge-muted");
 
-        $("authUnavailableHelp").classList.toggle("hidden", Boolean(connected));
+        $("authUnavailableHelp").classList.toggle("hidden", Boolean(connected || connecting));
         $("authFailedUrl").textContent = state.backendUrl || "(not configured)";
+        if (state.lastErrorMessage) {
+            $("authErrorDetail").innerHTML = `${esc(state.lastErrorMessage)} (Target: <code>${esc(state.backendUrl || "not set")}</code>). `;
+        }
 
         const needsSetup = Boolean(connected && h.databaseConnected && h.hasAnyAdmin === false);
         $("setupForm").classList.toggle("hidden", !needsSetup);
@@ -788,24 +1157,45 @@
         const o = state.overview;
         if (!o) return;
 
-        $("kpiAuthorized").textContent = String(o.authorizedDevices ?? 0);
+        // Top 4 Risk Intelligence KPIs (Desktop Parity)
+        const avail = Boolean(o.riskDataAvailable);
+        $("kpiSafetyPct").textContent = avail ? fmtPct(o.safetyPercentage) : "INSUFFICIENT";
+        $("kpiSafetyPct").style.color = avail ? (o.safetyPercentage >= 80 ? "var(--green)" : (o.safetyPercentage >= 50 ? "var(--amber)" : "var(--red)")) : "var(--amber)";
+        $("kpiSafetyConfSub").textContent = `Data Confidence: ${o.dataConfidence || "UNKNOWN"}`;
+
+        $("kpiRiskPct").textContent = avail ? fmtPct(o.riskPercentage) : "INSUFFICIENT";
+        $("kpiRiskPct").style.color = avail ? colorForClassification(o.riskClassification) : "var(--amber)";
+        $("kpiRiskSub").textContent = "6 weighted Java indicators";
+
+        $("kpiRiskClass").textContent = o.riskClassification || "INSUFFICIENT DATA";
+        $("kpiRiskClass").style.color = colorForClassification(o.riskClassification);
+        $("kpiRiskClassSub").textContent = o.globalSafe ? "Global policy: SAFE" : "Active threats detected";
+
+        const trendArrow = o.safetyTrend === "IMPROVING" ? "▲ " : (o.safetyTrend === "DEGRADING" ? "▼ " : "▬ ");
+        $("kpiSafetyTrend").textContent = `${trendArrow}${o.safetyTrend || "UNKNOWN"}`;
+        $("kpiSafetyTrend").style.color = o.safetyTrend === "IMPROVING" ? "var(--green)" : (o.safetyTrend === "DEGRADING" ? "var(--red)" : "var(--cyan)");
+        $("kpiTrendSub").textContent = "Compared to prior MySQL evaluation";
+
+        // Second Row 4 Operational KPIs
+        $("kpiAuthorized").textContent = `${o.authorizedDevices ?? 0} / ${o.onlineDevices ?? 0}`;
+        $("kpiDevicesSub").textContent = `${o.totalDevices ?? 0} total registered · ${o.totalEmployees ?? 0} employees`;
         $("kpiUnauthorized").textContent = String(o.unauthorizedDevices ?? 0);
+        $("kpiHotspotSub").textContent = `Live Hotspot: ${o.liveHotspotClients ?? 0} (${o.liveHotspotUnauthorized ?? 0} unauth)`;
         $("kpiAlerts").textContent = String(o.unresolvedAlerts ?? 0);
+        $("kpiConnSub").textContent = `${o.serverConnections ?? 0} TCP server connection logs`;
 
         const espConnected = Boolean(o.esp32Connected);
         const safe = Boolean(o.globalSafe);
         if (!espConnected) {
-            $("kpiEspState").textContent = "DISCONNECTED";
-            $("kpiEspState").style.color = "var(--amber)";
+            $("kpiEspState").textContent = o.databaseConnected ? "DB OK · ESP OFF" : "DB OFFLINE";
+            $("kpiEspState").style.color = o.databaseConnected ? "var(--amber)" : "var(--red)";
             $("kpiEspSub").textContent = o.cloudMode && !o.bridgeConnected
-                ? `Optional bridge offline · Policy: ${safe ? "SAFE" : "ALERT"}`
-                : `ESP32 offline · Policy: ${safe ? "SAFE" : "ALERT"}`;
+                ? `MySQL ${o.databaseLatencyMs}ms · Bridge offline`
+                : `MySQL ${o.databaseLatencyMs}ms · ESP32 offline`;
         } else {
-            $("kpiEspState").textContent = safe ? "SAFE" : "ALERT";
+            $("kpiEspState").textContent = safe ? "ESP32 SAFE" : "ESP32 ALERT";
             $("kpiEspState").style.color = safe ? "var(--green)" : "var(--red)";
-            $("kpiEspSub").textContent = safe
-                ? `Connected (${o.esp32Ip}) · Green LED ON`
-                : `Connected (${o.esp32Ip}) · Red LED ON`;
+            $("kpiEspSub").textContent = `${o.esp32Ip} · ${safe ? "Green LED ON" : "Red LED ON"}`;
         }
 
         $("overviewApBadge").textContent = o.apSupportsEnforcement ? o.apMode : "MONITORING ONLY";
@@ -818,7 +1208,7 @@
             $("overviewGreenLed").classList.remove("on");
             $("overviewRedLed").classList.remove("on");
             $("overviewEspConnNote").textContent = o.cloudMode && !o.bridgeConnected
-                ? "Cloud dashboard & MySQL are live independently. Start optional ./start-laptop-bridge.sh to relay physical ESP32 LEDs."
+                ? "Cloud dashboard & MySQL run independently 24/7. Start ./start-laptop-bridge.sh to relay physical ESP32 LEDs."
                 : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED state is unverified until ESP32 connects.`;
         } else {
             $("overviewLedLabel").textContent = safe ? "GREEN LED ON (CONNECTED)" : "RED LED ON (ALERT)";
@@ -841,76 +1231,318 @@
         `).join("") || '<tr><td colspan="6" class="muted-text">No security alerts recorded in MySQL.</td></tr>';
     }
 
+    function renderIntelligence() {
+        const intel = state.intelligence;
+        if (!intel) {
+            $("intelSafetyGauge").innerHTML = renderRadialGaugeSvg(-1, "LOADING", false, true);
+            $("intelRiskGauge").innerHTML = renderRadialGaugeSvg(-1, "LOADING", false, false);
+            return;
+        }
+        const sr = intel.safetyReport || {};
+        const ra = intel.assessment || {};
+        const avail = Boolean(sr.dataAvailable);
+
+        // 1. Dual SVG Radial Gauges
+        $("intelSafetyGauge").innerHTML = renderRadialGaugeSvg(sr.safetyPercentage, sr.classification, avail, true);
+        $("intelRiskGauge").innerHTML = renderRadialGaugeSvg(sr.riskPercentage, sr.classification, avail, false);
+
+        // 2. Classification, Confidence, Metadata, Auto-Defense
+        $("intelClassBadge").textContent = `CLASSIFICATION: ${sr.classification || "INSUFFICIENT DATA"}`;
+        $("intelClassBadge").className = "badge " + badgeClassForLevel(sr.classification);
+
+        $("intelConfidenceBadge").textContent = `DATA CONFIDENCE: ${sr.dataConfidence || "UNKNOWN"}`;
+        $("intelConfidenceBadge").className = "badge " + (sr.dataConfidence === "HIGH" ? "badge-green" : (sr.dataConfidence === "MEDIUM" ? "badge-cyan" : "badge-amber"));
+
+        $("intelPrevSafety").textContent = sr.previousFormatted || "First Recorded Baseline";
+        const arrow = sr.trend === "IMPROVING" ? "▲ " : (sr.trend === "DEGRADING" ? "▼ " : "▬ ");
+        $("intelTrendVal").textContent = `${arrow}${sr.trend || "UNKNOWN"}`;
+        $("intelTrendVal").style.color = sr.trend === "IMPROVING" ? "var(--green)" : (sr.trend === "DEGRADING" ? "var(--red)" : "var(--text)");
+
+        $("intelLastCalc").textContent = sr.lastCalculatedAt || "Never";
+        $("intelDefenseCap").textContent = intel.defenseCapability || "Unknown";
+        $("intelDefenseCap").style.color = ra.apSupportsBlocking ? "var(--green)" : "var(--amber)";
+
+        const headline = (intel.threatImpact && intel.threatImpact.headline) || ra.summaryReason || "Nominal";
+        const driverEl = $("intelTopDriverBanner");
+        driverEl.textContent = headline;
+        driverEl.className = "driver-banner " + (ra.riskPercentage > 40 ? "danger" : (ra.riskPercentage > 20 ? "warn" : "safe"));
+
+        // 3. Six Weighted Risk Indicators Breakdown
+        const contribs = ra.contributors || [];
+        $("intelBreakdownList").innerHTML = contribs.map((c) => {
+            const raw = Math.max(0, Math.min(100, Number(c.rawScore || 0)));
+            const barColor = raw >= 70 ? "#ff5263" : (raw >= 40 ? "#ff8c42" : (raw >= 20 ? "#ffc14a" : "#2ed582"));
+            return `
+                <div class="breakdown-row">
+                    <div class="breakdown-top">
+                        <span class="breakdown-name">${esc(c.indicatorName)} <span class="muted-text">(Weight ${Number(c.weightPercent).toFixed(0)}%)</span></span>
+                        <span class="breakdown-vals">Raw ${raw.toFixed(1)}% &middot; Weighted <strong>+${Number(c.weightedContribution).toFixed(2)}%</strong> (${esc(c.eventCount)} events)</span>
+                    </div>
+                    <div class="breakdown-track">
+                        <div class="breakdown-fill" style="width:${raw}%;background:${barColor};"></div>
+                    </div>
+                    <div class="breakdown-reason">${esc(c.reason)}</div>
+                </div>
+            `;
+        }).join("") || '<p class="muted-text">No risk contributors available.</p>';
+
+        // 4. Historical Trend Chart & Period Comparison
+        const hist = intel.history || {};
+        if (hist.period && $("intelPeriodSelect").value !== hist.period) {
+            $("intelPeriodSelect").value = hist.period;
+        }
+        $("intelTrendChart").innerHTML = renderTrendChartSvg(hist.points || []);
+        const comp = hist.comparison || {};
+        $("intelPeriodComparison").textContent = comp.summary || "Awaiting historical baseline samples.";
+        $("intelPeriodComparison").style.color = comp.available
+            ? (comp.deltaSafety > 0.5 ? "var(--green)" : (comp.deltaSafety < -0.5 ? "var(--red)" : "var(--cyan)"))
+            : "var(--muted)";
+
+        // 5. Tab 1: Device Risk Overview
+        $("intelIdentityNote").textContent = intel.identityHonestyNote || "";
+        $("intelDeviceRiskBody").innerHTML = (intel.deviceProfiles || []).map((d) => `
+            <tr>
+                <td><code>${esc(d.deviceId)}</code></td>
+                <td><strong>${esc(d.deviceName)}</strong></td>
+                <td><code>${esc(d.ipAddress)}</code></td>
+                <td><code>${esc(d.macAddress)}</code></td>
+                <td>${esc(d.employeeName)}</td>
+                <td><span class="badge ${badgeClassForLevel(d.authorizationStatus)}">${esc(d.authorizationStatus)}</span></td>
+                <td><strong>${fmtPct(d.riskPercentage)}</strong></td>
+                <td>${fmtPct(d.trustPercentage)}</td>
+                <td><span class="badge ${badgeClassForLevel(d.classification)}">${esc(d.classification)}</span></td>
+                <td>${esc(d.unresolvedIncidents)} (${esc(d.totalHistoricalAlerts)} total)</td>
+                <td>${esc(d.enforcementDisplay)}</td>
+                <td>${esc(d.lastSeen)}</td>
+                <td>${esc(d.recommendedAction)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="13" class="muted-text">No device risk profiles available.</td></tr>';
+
+        // 6. Tab 2: Threat Impact Analysis
+        const tiItems = (intel.threatImpact && intel.threatImpact.items) || [];
+        $("intelThreatImpactBody").innerHTML = tiItems.map((i) => `
+            <tr>
+                <td><strong>${esc(i.sourceType)}</strong></td>
+                <td><code>${esc(i.targetEntity)}</code></td>
+                <td><span class="badge ${badgeClassForLevel(i.severity)}">${esc(i.severity)}</span></td>
+                <td><strong>+${Number(i.estimatedRiskImpact || 0).toFixed(2)}%</strong></td>
+                <td>${esc(i.status)}</td>
+                <td>${esc(i.summary)}</td>
+                <td>${esc(i.timestamp)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="7" class="muted-text">No active threat impact contributors detected.</td></tr>';
+
+        // 7. Tab 3: Behaviour Analysis
+        const beh = intel.behaviour || {};
+        $("intelMethodNote").textContent = intel.methodologyNote || "";
+        $("behavSamplesVal").textContent = String(beh.totalTelemetrySamples ?? 0);
+        $("behavUnauthVal").textContent = String(beh.totalUnauthorizedAttempts24h ?? 0);
+        $("behavAuthFailVal").textContent = String(beh.totalAuthFailures24h ?? 0);
+        $("behavAbnormalVal").textContent = String(beh.totalAbnormalPatterns24h ?? 0);
+
+        $("intelBehaviourBody").innerHTML = (beh.findings || []).map((f) => `
+            <tr>
+                <td><strong>${esc(f.category)}</strong></td>
+                <td><code>${esc(f.ipAddress)}</code></td>
+                <td><span class="badge ${badgeClassForLevel(f.severity)}">${esc(f.severity)}</span></td>
+                <td><span class="badge badge-cyan">${esc(f.methodLabel)}</span></td>
+                <td>${esc(f.eventCount)}</td>
+                <td>+${Number(f.scoreImpact || 0).toFixed(1)}</td>
+                <td>${esc(f.explanation)}</td>
+                <td>${esc(f.observedAt)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="8" class="muted-text">No suspicious or abnormal behavioural anomalies detected in the last 24 hours.</td></tr>';
+
+        // 8. Tab 4: Security Recommendations
+        $("intelRecsBody").innerHTML = (intel.recommendations || []).map((r) => `
+            <tr>
+                <td><span class="badge ${badgeClassForLevel(r.priority)}">${esc(r.priority)}</span></td>
+                <td><strong>${esc(r.category)}</strong></td>
+                <td>${esc(r.title)}</td>
+                <td>${esc(r.explanation)}</td>
+                <td><code>${esc(r.targetDevice)}</code></td>
+            </tr>
+        `).join("") || '<tr><td colspan="5" class="muted-text">No security recommendations generated.</td></tr>';
+
+        // 9. Tab 5: Risk Alerts & History
+        $("intelRiskAlertsBody").innerHTML = (hist.riskAlerts || []).map((a) => `
+            <tr>
+                <td>#${esc(a.alertId)}</td>
+                <td><span class="badge ${badgeClassForLevel(a.severity)}">${esc(a.severity)}</span></td>
+                <td>&gt;${esc(a.thresholdCrossed)}%</td>
+                <td>${fmtPct(a.currentRisk)}</td>
+                <td>${a.previousRisk >= 0 ? fmtPct(a.previousRisk) : "-"}</td>
+                <td>${a.incidentCreated ? "Created" : "Logged"}</td>
+                <td>${esc(a.triggeredAt)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="7" class="muted-text">No threshold escalation alerts recorded in risk_alert_history.</td></tr>';
+
+        $("intelEvalHistoryBody").innerHTML = (hist.recentEvaluations || []).map((h) => `
+            <tr>
+                <td>#${esc(h.historyId)}</td>
+                <td>${fmtPct(h.safetyPercentage)}</td>
+                <td>${fmtPct(h.riskPercentage)}</td>
+                <td><span class="badge ${badgeClassForLevel(h.classification)}">${esc(h.classification)}</span></td>
+                <td>${esc(h.trend)}</td>
+                <td>${esc(h.unauthorizedCount)}</td>
+                <td>${esc(h.criticalThreats)}</td>
+                <td>${esc(h.calculatedAt)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="8" class="muted-text">No risk evaluations stored yet in network_risk_history.</td></tr>';
+    }
+
+    function renderHotspot() {
+        const hs = state.hotspot;
+        if (!hs) return;
+
+        const disc = hs.discovery || {};
+        const c = hs.counts || {};
+
+        if (disc.authoritativeDataAvailable) {
+            $("hsSourceTitle").textContent = `AUTHORITATIVE HOTSPOT SOURCE ACTIVE: ${disc.activeSourceName} (Last Poll: ${disc.discoveredAt})`;
+            $("hsSourceTitle").style.color = "var(--green)";
+        } else {
+            $("hsSourceTitle").textContent = `NO AUTHORITATIVE HOTSPOT SOURCE CONNECTED (Last Checked: ${disc.discoveredAt || "Never"})`;
+            $("hsSourceTitle").style.color = "var(--amber)";
+        }
+        $("hsSourceDetail").textContent = disc.statusMessage || "";
+        $("hsLimitationCallout").textContent = disc.limitationNotice || hs.samsungLimitationMessage || "";
+        $("hsLimitationCallout").classList.toggle("hidden", !($("hsLimitationCallout").textContent));
+        $("hsHistoricalBadge").textContent = `HISTORICAL: ${c.historicalRecords ?? 0}`;
+
+        // 7 Live Device Count KPIs
+        $("hsKpiLive").textContent = String(c.totalLiveConnected ?? 0);
+        $("hsKpiSafe").textContent = String(c.registeredApprovedSafe ?? 0);
+        $("hsKpiUnauth").textContent = String(c.unauthorizedDevices ?? 0);
+        $("hsKpiSuspended").textContent = String(c.suspendedDevices ?? 0);
+        $("hsKpiBlocked").textContent = String(c.previouslyBlockedDevices ?? 0);
+        $("hsKpiUnknown").textContent = String(c.unknownIdentityDevices ?? 0);
+        $("hsKpiOffline").textContent = String(c.offlineDevices ?? 0);
+
+        // Prominent Unauthorized Live Hotspot Devices
+        const liveUnauth = hs.liveUnauthorized || [];
+        const alertBanner = $("hsAdminAlertBanner");
+        if (liveUnauth.length > 0) {
+            const first = liveUnauth[0];
+            alertBanner.textContent = `ADMIN ALERT: ${liveUnauth.length} UNAUTHORIZED live hotspot device(s) detected! Latest: ${first.deviceName} (${first.ipAddress !== "-" ? first.ipAddress : first.macAddress}, Risk ${fmtPct(first.riskPercentage)}) | ${first.enforcementStatus}`;
+            alertBanner.classList.remove("hidden");
+        } else {
+            alertBanner.classList.add("hidden");
+        }
+
+        $("hsUnauthorizedBody").innerHTML = liveUnauth.map((u) => `
+            <tr>
+                <td><strong>${esc(u.deviceName)}</strong></td>
+                <td><code>${esc(u.macAddress)}</code></td>
+                <td><code>${esc(u.ipAddress)}</code></td>
+                <td>${esc(u.firstDetected)}</td>
+                <td>${esc(u.lastDetected)}</td>
+                <td>${esc(u.unauthorizedAttempts)}</td>
+                <td><strong>${fmtPct(u.riskPercentage)}</strong></td>
+                <td>${formatEnforcementBadge(u.enforcementStatus)}</td>
+                <td>
+                    <button class="btn btn-success btn-sm"
+                        data-hs-register="1"
+                        data-ip="${esc(u.ipAddress)}"
+                        data-mac="${esc(u.macAddress)}"
+                        data-name="${esc(u.deviceName)}">Register / Authorize</button>
+                </td>
+            </tr>
+        `).join("") || '<tr><td colspan="9" class="muted-text">No unauthorized live hotspot devices currently active.</td></tr>';
+
+        // All Hotspot Devices Table with Connection State Filter
+        const stateFilter = $("hsStateFilter").value || "ALL";
+        const allRecs = (hs.allRecords || []).filter((r) => stateFilter === "ALL" || r.connectionState === stateFilter);
+        $("hsAllDevicesBody").innerHTML = allRecs.map((r) => `
+            <tr>
+                <td><strong>${esc(r.deviceName)}</strong></td>
+                <td><code>${esc(r.macAddress)}</code></td>
+                <td><code>${esc(r.ipAddress)}</code></td>
+                <td><span class="badge ${badgeClassForLevel(r.connectionState)}">${esc(r.connectionState)}</span></td>
+                <td>${esc(r.firstDetected)}</td>
+                <td>${esc(r.lastDetected)}</td>
+                <td>${esc(r.employeeName)}</td>
+                <td><span class="badge ${r.registrationStatus === "REGISTERED" ? "badge-cyan" : "badge-amber"}">${esc(r.registrationStatus)}</span></td>
+                <td><span class="badge ${badgeClassForLevel(r.authorizationStatus)}">${esc(r.authorizationStatus)}</span></td>
+                <td>${fmtPct(r.trustScore)}</td>
+                <td><strong>${fmtPct(r.riskPercentage)}</strong></td>
+            </tr>
+        `).join("") || '<tr><td colspan="11" class="muted-text">No hotspot device records match this connection state filter.</td></tr>';
+
+        $("hsMacWarning").textContent = hs.macSecurityWarning || "";
+
+        // Connection & Disconnection History
+        $("hsEventsBody").innerHTML = (hs.connectionEvents || []).map((ev) => `
+            <tr>
+                <td>#${esc(ev.eventId)}</td>
+                <td><span class="badge ${badgeClassForLevel(ev.eventType)}">${esc(ev.eventType)}</span></td>
+                <td><strong>${esc(ev.deviceName)}</strong></td>
+                <td><code>${esc(ev.macAddress)}</code></td>
+                <td><code>${esc(ev.ipAddress)}</code></td>
+                <td><span class="badge ${badgeClassForLevel(ev.authorizationStatus)}">${esc(ev.authorizationStatus)}</span></td>
+                <td>${fmtPct(ev.riskPercentage)}</td>
+                <td>${esc(ev.dataSource)}</td>
+                <td>${esc(ev.details)}</td>
+                <td>${esc(ev.eventTime)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="10" class="muted-text">No hotspot connection/disconnection events recorded yet in MySQL.</td></tr>';
+
+        // Administrator Notifications
+        $("hsNotifsBody").innerHTML = (hs.notifications || []).map((n) => `
+            <tr>
+                <td>${esc(n.timestamp)}</td>
+                <td><strong>${esc(n.deviceLabel)}</strong></td>
+                <td>#${esc(n.attemptNumber)}</td>
+                <td>${fmtPct(n.riskPercentage)}</td>
+                <td>${formatEnforcementBadge(n.enforcementOutcome)}</td>
+                <td>${esc(n.message)}</td>
+            </tr>
+        `).join("") || '<tr><td colspan="6" class="muted-text">No unauthorized hotspot notifications triggered in this session.</td></tr>';
+    }
+
     function renderDevices() {
         const filter = $("deviceFilterSelect").value;
         const q = $("deviceSearchInput").value.trim().toLowerCase();
 
+        const authCount = state.devices.filter((d) => d.authorizationStatus === "AUTHORIZED").length;
+        const unauthCount = state.devices.filter((d) => ["UNAUTHORIZED", "BLOCKED", "SUSPENDED"].includes(d.authorizationStatus)).length;
+        $("devAuthSummaryBadge").textContent = `AUTHORIZED: ${authCount}`;
+        $("devUnauthSummaryBadge").textContent = `UNAUTHORIZED: ${unauthCount}`;
+
         const filtered = state.devices.filter((d) => {
             if (filter !== "ALL" && d.authorizationStatus !== filter) return false;
             if (!q) return true;
-            return `${d.deviceId} ${d.deviceName} ${d.ipAddress} ${d.macAddress} ${d.deviceType}`
+            return `${d.deviceId} ${d.deviceName} ${d.ipAddress} ${d.macAddress} ${d.deviceType} ${d.authorizationStatus}`
                 .toLowerCase().includes(q);
         });
 
-        $("devicesTableBody").innerHTML = filtered.map((d) => {
-            const isUnauth = d.authorizationStatus === "UNAUTHORIZED";
-            return `
-                <tr>
-                    <td>
-                        <strong>${esc(d.deviceName)}</strong><br>
-                        <span class="muted-text">${esc(d.deviceId)}</span>
-                    </td>
-                    <td><code>${esc(d.macAddress || "-")}</code></td>
-                    <td><code>${esc(d.ipAddress)}</code></td>
-                    <td>${esc(d.deviceType)}</td>
-                    <td><span class="badge ${isUnauth ? "badge-danger" : "badge-green"}">${esc(d.authorizationStatus)}</span></td>
-                    <td>
-                        ${formatEnforcementBadge(d.enforcementStatus)}
-                        ${d.enforcementError ? `<div class="muted-text" style="font-size:0.74rem;margin-top:4px;">${esc(d.enforcementError)}</div>` : ""}
-                    </td>
-                    <td><span class="badge ${d.connectionStatus === "Online" ? "badge-cyan" : "badge-muted"}">${esc(d.connectionStatus)}</span></td>
-                    <td>${esc(d.lastSeen)}</td>
-                    <td>
-                        <div class="btn-row">
-                            <button class="btn btn-success btn-sm" data-action="authorize" data-id="${esc(d.deviceId)}">Authorize</button>
-                            <button class="btn btn-danger btn-sm" data-action="unauthorized" data-id="${esc(d.deviceId)}">Mark Unauthorized</button>
-                            <button class="btn btn-secondary btn-sm" data-action="verify" data-id="${esc(d.deviceId)}">Verify AP</button>
-                            <button class="btn btn-secondary btn-sm" data-action="edit" data-id="${esc(d.deviceId)}">Edit</button>
-                            <button class="btn btn-outline btn-sm" data-action="delete" data-id="${esc(d.deviceId)}">Delete</button>
-                        </div>
-                    </td>
-                </tr>
-            `;
-        }).join("") || '<tr><td colspan="9" class="muted-text">No registered devices in MySQL yet. Click + Register Device.</td></tr>';
-    }
-
-    function renderAccessLists() {
-        const auth = state.devices.filter((d) => d.authorizationStatus === "AUTHORIZED");
-        const unauth = state.devices.filter((d) => d.authorizationStatus === "UNAUTHORIZED");
-
-        $("authListCount").textContent = String(auth.length);
-        $("unauthListCount").textContent = String(unauth.length);
-
-        $("authorizedListContainer").innerHTML = auth.map((d) => `
-            <div class="device-mini-card auth">
-                <div>
-                    <strong>${esc(d.deviceName)}</strong> <span class="badge badge-green">AUTHORIZED</span>
-                    <div class="muted-text">ID: <code>${esc(d.deviceId)}</code> &middot; IP: <code>${esc(d.ipAddress)}</code> &middot; MAC: <code>${esc(d.macAddress || "-")}</code></div>
-                </div>
-                <button class="btn btn-danger btn-sm" data-action="unauthorized" data-id="${esc(d.deviceId)}">Mark Unauthorized</button>
-            </div>
-        `).join("") || '<p class="muted-text">No authorized devices in MySQL.</p>';
-
-        $("unauthorizedListContainer").innerHTML = unauth.map((d) => `
-            <div class="device-mini-card unauth">
-                <div>
-                    <strong>${esc(d.deviceName)}</strong> <span class="badge badge-danger">UNAUTHORIZED</span>
-                    <div class="muted-text">ID: <code>${esc(d.deviceId)}</code> &middot; IP: <code>${esc(d.ipAddress)}</code> &middot; MAC: <code>${esc(d.macAddress || "-")}</code></div>
-                    <div style="margin-top:4px;">${formatEnforcementBadge(d.enforcementStatus)}</div>
-                </div>
-                <button class="btn btn-success btn-sm" data-action="authorize" data-id="${esc(d.deviceId)}">Authorize</button>
-            </div>
-        `).join("") || '<p class="muted-text">No unauthorized devices in MySQL.</p>';
+        $("devicesTableBody").innerHTML = filtered.map((d) => `
+            <tr>
+                <td>
+                    <strong>${esc(d.deviceName)}</strong><br>
+                    <span class="muted-text">${esc(d.deviceId)}</span>
+                </td>
+                <td><code>${esc(d.macAddress || "-")}</code></td>
+                <td><code>${esc(d.ipAddress)}</code></td>
+                <td>${esc(d.deviceType)}</td>
+                <td><span class="badge ${badgeClassForLevel(d.authorizationStatus)}">${esc(d.authorizationStatus)}</span></td>
+                <td>
+                    ${formatEnforcementBadge(d.enforcementStatus)}
+                    ${d.enforcementError ? `<div class="muted-text" style="font-size:0.74rem;margin-top:4px;">${esc(d.enforcementError)}</div>` : ""}
+                </td>
+                <td><span class="badge ${d.connectionStatus === "Online" ? "badge-cyan" : "badge-muted"}">${esc(d.connectionStatus)}</span></td>
+                <td>${esc(d.lastSeen)}</td>
+                <td>
+                    <div class="btn-row">
+                        <button class="btn btn-success btn-sm" data-action="authorize" data-id="${esc(d.deviceId)}">Authorize</button>
+                        <button class="btn btn-danger btn-sm" data-action="unauthorized" data-id="${esc(d.deviceId)}">Unauthorized</button>
+                        <button class="btn btn-secondary btn-sm" data-action="verify" data-id="${esc(d.deviceId)}">Verify AP</button>
+                        <button class="btn btn-secondary btn-sm" data-action="edit" data-id="${esc(d.deviceId)}">Edit</button>
+                        <button class="btn btn-outline btn-sm" data-action="delete" data-id="${esc(d.deviceId)}">Delete</button>
+                    </div>
+                </td>
+            </tr>
+        `).join("") || '<tr><td colspan="9" class="muted-text">No registered devices match the filter. Click + Register Device.</td></tr>';
     }
 
     function renderNetwork() {
@@ -995,6 +1627,30 @@
                 <td>${esc(l.eventTime)}</td>
             </tr>
         `).join("") || '<tr><td colspan="5" class="muted-text">No TCP server connection logs recorded in MySQL.</td></tr>';
+
+        const info = state.info;
+        if (info) {
+            const items = [
+                ["Backend API URL", state.backendUrl],
+                ["Deployment Mode", info.cloudMode ? "Render Docker Java 21 Cloud Backend" : "Direct Local Java 21 Backend"],
+                ["Laptop Bridge Agent", info.cloudMode ? (info.bridgeConnected ? `CONNECTED (${info.bridgeHost})` : "OFFLINE") : "Direct Local"],
+                ["Application Version", info.version],
+                ["Java Runtime", info.javaVersion],
+                ["Backend Host OS", info.osName],
+                ["Authenticated Admin", info.authenticatedUser],
+                ["Backend Uptime", `${info.uptimeSeconds} seconds`],
+                ["ESP32 TCP Port", String(info.tcpPort)],
+                ["Active Access Point", `${info.apName} (SSID: ${info.apSsid})`],
+                ["Access Control Adapter", info.apAdapter],
+                ["Real AP Blocking Supported", info.apSupportsEnforcement ? "YES (Verified Adapter)" : "NO (MONITORING ONLY)"]
+            ];
+            $("runtimeInfoGrid").innerHTML = items.map(([k, v]) => `
+                <div class="info-kv-item">
+                    <div class="mini-label">${esc(k)}</div>
+                    <div class="mini-value">${esc(v)}</div>
+                </div>
+            `).join("");
+        }
     }
 
     function renderEsp32() {
@@ -1014,8 +1670,8 @@
         $("espConnBadge").textContent = connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED";
         $("espConnBadge").className = "badge " + (connected ? "badge-green" : "badge-danger");
 
-        $("oledWifiLine").textContent = connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED";
-        $("oledServerLine").textContent = esp.serverRunning ? `SERVER: PORT ${esp.port}` : "SERVER: OFFLINE";
+        $("oledWifiLine").textContent = connected ? "WIFI: CONNECTED" : "ESP32: DISCONNECTED";
+        $("oledServerLine").textContent = esp.serverRunning ? `SERVER: ONLINE :${esp.port}` : "SERVER: OFFLINE";
         $("oledStatusLine").textContent = connected
             ? (safe ? "STATUS: SAFE" : "STATUS: ALERT")
             : "STATUS: OFFLINE";
@@ -1035,8 +1691,9 @@
         $("espHbVal").textContent = esp.lastHeartbeat || "Never";
         $("espCmdVal").textContent = esp.lastCommand || "None";
 
-        ["espCmdSafeBtn", "espCmdAlertBtn", "espCmdPingBtn"].forEach((id) => {
-            $(id).disabled = !connected;
+        ["espCmdSafeBtn", "espCmdAlertBtn", "espCmdPingBtn", "espCmdStatusBtn"].forEach((id) => {
+            const el = $(id);
+            if (el) el.disabled = !connected;
         });
 
         $("espEventsLog").textContent = (esp.events && esp.events.length)
@@ -1054,13 +1711,20 @@
         $("dbLatencyVal").textContent = db.connected ? `${db.latencyMs} ms` : "Unavailable";
 
         const descriptions = {
-            devices: ["Registered Wi-Fi devices (MAC, AUTHORIZED/UNAUTHORIZED & AP enforcement)", "Unique ID & IPv4 validation"],
+            devices: ["Registered Wi-Fi devices (MAC, authorization & AP enforcement)", "Unique ID & IPv4 validation"],
             security_alerts: ["Unauthorized detections & alert resolution history", "Deduplicated open alerts"],
             enforcement_audit_logs: ["Bidirectional AP & enforcement audit trail", "Immutable timestamped log"],
             access_point_config: ["Configured Access Point mode & capabilities", "Zero credentials stored in DB"],
-            admins: ["Administrator accounts (compatibility view: admin_users)", "PBKDF2-SHA256"],
+            admins: ["Administrator accounts (view: admin_users)", "PBKDF2-SHA256"],
             server_security_logs: ["TCP connection audit logs (view: connection_logs)", "PreparedStatement only"],
-            employees: ["Corporate staff directory", "Parameterized CRUD"]
+            employees: ["Corporate staff directory", "Parameterized CRUD"],
+            network_risk_history: ["Historical Network Safety % & Risk % evaluations", "Time-series analytics"],
+            device_risk_history: ["Per-device Risk % & Trust % historical snapshots", "FK -> network_risk_history"],
+            risk_contributors: ["Six weighted risk indicator contributions per snapshot", "FK -> network_risk_history"],
+            security_recommendations: ["Evidence-backed Java security recommendations", "FK -> network_risk_history"],
+            risk_alert_history: ["Configurable risk threshold escalation alerts (>20/40/60/80%)", "Deduplicated escalations"],
+            hotspot_client_sessions: ["Verified hotspot client session states (LIVE/OFFLINE/HISTORICAL)", "Session lifecycle tracking"],
+            hotspot_connection_events: ["Hotspot connect/disconnect/reconnect & unauthorized audit events", "Immutable event stream"]
         };
 
         const tables = db.tables || {};
@@ -1068,12 +1732,12 @@
             <tr>
                 <td><code>${esc(name)}</code></td>
                 <td>${esc(descriptions[name][0])}</td>
-                <td>${tables[name] !== undefined ? esc(tables[name]) : "-"}</td>
+                <td><strong>${tables[name] !== undefined && tables[name] >= 0 ? esc(tables[name]) : "-"}</strong></td>
                 <td><span class="badge badge-cyan">${esc(descriptions[name][1])}</span></td>
             </tr>
         `).join("");
 
-        $("auditLogsBody").innerHTML = (state.auditLogs || []).slice(0, 20).map((l) => `
+        $("auditLogsBody").innerHTML = (state.auditLogs || []).slice(0, 25).map((l) => `
             <tr>
                 <td>#${esc(l.auditId)}</td>
                 <td><code>${esc(l.deviceId)}</code> (${esc(l.deviceIp)})</td>
@@ -1135,29 +1799,27 @@
         `).join("") || '<tr><td colspan="3" class="muted-text">No administrators found.</td></tr>';
     }
 
-    function renderAbout() {
-        const info = state.info;
-        if (!info) return;
-        const items = [
-            ["Backend API URL", state.backendUrl],
-            ["Deployment Mode", info.cloudMode ? "Independent Cloud Docker Container" : "Direct Local Java Backend"],
-            ["Optional Laptop Bridge", info.cloudMode ? (info.bridgeConnected ? `CONNECTED (${info.bridgeHost})` : "OFFLINE") : "Direct Local"],
-            ["Application Version", info.version],
-            ["Java Runtime", info.javaVersion],
-            ["Backend Host OS", info.osName],
-            ["Authenticated Admin", info.authenticatedUser],
-            ["Backend Uptime", `${info.uptimeSeconds} seconds`],
-            ["ESP32 TCP Port", String(info.tcpPort)],
-            ["Active Access Point", `${info.apName} (SSID: ${info.apSsid})`],
-            ["Access Control Adapter", info.apAdapter],
-            ["Real AP Blocking Supported", info.apSupportsEnforcement ? "YES (Verified Adapter)" : "NO (MONITORING ONLY)"]
-        ];
-        $("runtimeInfoGrid").innerHTML = items.map(([k, v]) => `
-            <div class="info-kv-item">
-                <div class="mini-label">${esc(k)}</div>
-                <div class="mini-value">${esc(v)}</div>
-            </div>
-        `).join("");
+    function renderBottomBar() {
+        const esp = state.esp32;
+        const o = state.overview;
+        const connected = Boolean(esp && esp.connected);
+        $("footerEspBadge").textContent = connected
+            ? `ESP32 CONNECTED (${esp.esp32Ip})`
+            : (esp && esp.cloudMode && !esp.bridgeConnected ? "ESP32: BRIDGE OFFLINE" : "ESP32: DISCONNECTED");
+        $("footerEspBadge").className = "badge " + (connected ? "badge-green" : "badge-amber");
+
+        if (o && o.riskDataAvailable) {
+            $("footerSafetyBadge").textContent = `SAFETY ${fmtPct(o.safetyPercentage)} · RISK ${fmtPct(o.riskPercentage)} (${o.riskClassification})`;
+            $("footerSafetyBadge").className = "badge " + badgeClassForLevel(o.riskClassification);
+        } else {
+            $("footerSafetyBadge").textContent = "RISK: INSUFFICIENT DATA";
+            $("footerSafetyBadge").className = "badge badge-muted";
+        }
+        $("footerSyncNote").textContent = o ? `MySQL ${o.databaseLatencyMs}ms · Last ESP32 Cmd: ${o.lastCommand || "None"}` : "";
+
+        ["footerSafeBtn", "footerAlertBtn", "footerPingBtn"].forEach((id) => {
+            $(id).disabled = !connected;
+        });
     }
 
     // =========================================================================
@@ -1170,6 +1832,12 @@
         document.querySelectorAll("[data-jump]").forEach((btn) => {
             btn.addEventListener("click", () => switchPage(btn.dataset.jump));
         });
+        document.querySelectorAll("[data-intel-tab]").forEach((btn) => {
+            btn.addEventListener("click", () => switchIntelTab(btn.dataset.intelTab));
+        });
+        document.querySelectorAll("[data-hs-tab]").forEach((btn) => {
+            btn.addEventListener("click", () => switchHotspotTab(btn.dataset.hsTab));
+        });
 
         $("menuToggleBtn").addEventListener("click", openMobileSidebar);
         $("closeSidebarBtn").addEventListener("click", closeMobileSidebar);
@@ -1178,6 +1846,14 @@
         $("setupForm").addEventListener("submit", handleSetupSubmit);
         $("loginForm").addEventListener("submit", handleLoginSubmit);
         $("logoutBtn").addEventListener("click", handleLogout);
+
+        $("intelRecalcBtn").addEventListener("click", handleIntelRecalculate);
+        $("intelWeightsBtn").addEventListener("click", openWeightsModal);
+        $("saveWeightsBtn").addEventListener("click", handleSaveWeights);
+        $("intelPeriodSelect").addEventListener("change", handleIntelPeriodChange);
+
+        $("hsRefreshBtn").addEventListener("click", handleHotspotPoll);
+        $("hsStateFilter").addEventListener("change", renderHotspot);
 
         $("deviceFilterSelect").addEventListener("change", renderDevices);
         $("deviceSearchInput").addEventListener("input", renderDevices);
@@ -1197,11 +1873,12 @@
 
         $("refreshAllBtn").addEventListener("click", async () => {
             const ok = await probeBackendAndSync();
-            showToast(ok ? "Synced live data from cloud backend." : "BACKEND UNAVAILABLE.");
+            showToast(ok ? "Synced live data from Java 21 backend." : "BACKEND UNAVAILABLE.");
         });
         $("bannerRetryBtn").addEventListener("click", async () => {
+            state.reconnectAttempt = 0;
             const ok = await probeBackendAndSync();
-            showToast(ok ? "Connected to live WIFINEXUS cloud backend." : "BACKEND UNAVAILABLE.");
+            showToast(ok ? "Connected to live WIFINEXUS Java backend." : "BACKEND UNAVAILABLE.");
         });
 
         const openConnect = () => {
@@ -1231,7 +1908,7 @@
             const validUrl = normalizeValidBackendUrl(raw);
             const fb = $("connectModalFeedback");
             if (!validUrl) {
-                fb.textContent = "Enter a valid https:// Render backend URL (not a github.io URL).";
+                fb.textContent = "Enter a valid https:// Render URL or http://127.0.0.1:8085 (not a github.io URL).";
                 return;
             }
             fb.textContent = "Testing live /api/health endpoint...";
@@ -1250,6 +1927,15 @@
             const actionBtn = e.target.closest("[data-action]");
             if (actionBtn) {
                 handleDeviceAction(actionBtn.dataset.action, actionBtn.dataset.id);
+                return;
+            }
+            const hsRegBtn = e.target.closest("[data-hs-register]");
+            if (hsRegBtn) {
+                openDeviceModal(null, {
+                    ip: hsRegBtn.dataset.ip !== "-" ? hsRegBtn.dataset.ip : "",
+                    mac: hsRegBtn.dataset.mac !== "-" ? hsRegBtn.dataset.mac : "",
+                    name: hsRegBtn.dataset.name !== "Unknown" ? hsRegBtn.dataset.name : ""
+                });
                 return;
             }
             const empBtn = e.target.closest("[data-emp-action]");
@@ -1291,6 +1977,8 @@
         setInterval(() => {
             if (state.authenticated && state.connectionState === "CONNECTED") {
                 syncAllLiveData().catch(() => {});
+            } else if (state.connectionState === "BACKEND_UNAVAILABLE" && !reconnectTimer) {
+                probeBackendAndSync();
             }
         }, 15000);
     }

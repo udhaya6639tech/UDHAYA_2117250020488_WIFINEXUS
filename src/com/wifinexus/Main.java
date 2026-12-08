@@ -86,7 +86,12 @@ public class Main {
                 DatabaseConnection.ensureSchemaReady();
                 bootstrapInitialAdminIfConfigured();
                 AccessControlService.reloadController();
+                if (AppConfig.isCloudMode()) {
+                    LiveConnectedDeviceManager.getDiscoveryService().setCustomDataSource(
+                            new com.wifinexus.hotspot.HotspotDeviceDiscoveryService.CloudBridgeHotspotDataSource());
+                }
                 NetworkSecurityMonitor.start();
+                LiveConnectedDeviceManager.start();
             }, "WIFINEXUS-CLOUD-INIT");
             cloudInit.setDaemon(true);
             cloudInit.start();

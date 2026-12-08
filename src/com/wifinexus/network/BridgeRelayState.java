@@ -143,12 +143,72 @@ public final class BridgeRelayState {
         }
     }
 
+    public static final class BridgeHotspotClient {
+        public final String deviceName;
+        public final String macAddress;
+        public final String ipAddress;
+        public final boolean authoritativeSource;
+        public final boolean identityVerified;
+        public final String sourceName;
+        public final String rawStatus;
+
+        public BridgeHotspotClient(String deviceName, String macAddress, String ipAddress,
+                                   boolean authoritativeSource, boolean identityVerified,
+                                   String sourceName, String rawStatus) {
+            this.deviceName = deviceName;
+            this.macAddress = macAddress;
+            this.ipAddress = ipAddress;
+            this.authoritativeSource = authoritativeSource;
+            this.identityVerified = identityVerified;
+            this.sourceName = sourceName;
+            this.rawStatus = rawStatus;
+        }
+    }
+
+    public static final class BridgeHotspotSnapshot {
+        public final long syncedEpochMs;
+        public final boolean authoritativeAvailable;
+        public final String sourceId;
+        public final String sourceName;
+        public final String statusMessage;
+        public final String limitationNotice;
+        public final String discoveredAt;
+        public final List<BridgeHotspotClient> clients;
+
+        public BridgeHotspotSnapshot(long syncedEpochMs, boolean authoritativeAvailable,
+                                     String sourceId, String sourceName, String statusMessage,
+                                     String limitationNotice, String discoveredAt,
+                                     List<BridgeHotspotClient> clients) {
+            this.syncedEpochMs = syncedEpochMs;
+            this.authoritativeAvailable = authoritativeAvailable;
+            this.sourceId = sourceId;
+            this.sourceName = sourceName;
+            this.statusMessage = statusMessage;
+            this.limitationNotice = limitationNotice;
+            this.discoveredAt = discoveredAt;
+            this.clients = clients != null ? List.copyOf(clients) : List.of();
+        }
+    }
+
     private static volatile BridgeTelemetry latestTelemetry;
     private static volatile BridgeScanSnapshot latestScan;
+    private static volatile BridgeHotspotSnapshot latestHotspot;
     private static final ConcurrentLinkedQueue<QueuedCommand> pendingCommands = new ConcurrentLinkedQueue<>();
     private static final ConcurrentHashMap<String, CompletableFuture<CommandOutcome>> inflightFutures = new ConcurrentHashMap<>();
 
     private BridgeRelayState() {
+    }
+
+    public static void updateHotspotSnapshot(BridgeHotspotSnapshot snapshot) {
+        latestHotspot = snapshot;
+    }
+
+    public static BridgeHotspotSnapshot getLatestHotspotSnapshot() {
+        BridgeHotspotSnapshot snap = latestHotspot;
+        if (snap == null || !isBridgeOnline()) {
+            return null;
+        }
+        return snap;
     }
 
     public static void updateTelemetry(BridgeTelemetry telemetry) {

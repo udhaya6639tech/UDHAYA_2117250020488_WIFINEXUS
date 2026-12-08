@@ -2,9 +2,11 @@ package com.wifinexus.intelligence;
 
 import com.wifinexus.access.AccessControlService;
 import com.wifinexus.access.NetworkAccessController;
+import com.wifinexus.config.AppConfig;
 import com.wifinexus.config.AppLogger;
 import com.wifinexus.database.DatabaseConnection;
 import com.wifinexus.database.DeviceDAO;
+import com.wifinexus.network.BridgeRelayState;
 import com.wifinexus.network.NetworkDeviceScanner;
 
 import java.sql.Connection;
@@ -105,7 +107,12 @@ public final class DeviceRiskEvaluator {
                 behaviourReport != null ? behaviourReport.perIpStats : Map.of();
 
         NetworkAccessController controller = AccessControlService.getController();
-        boolean apSupportsBlocking = controller != null && controller.supportsRealEnforcement();
+        boolean cloudMode = AppConfig.isCloudMode();
+        BridgeRelayState.BridgeTelemetry bridgeTel = (cloudMode && BridgeRelayState.isBridgeOnline())
+                ? BridgeRelayState.getLatestTelemetry() : null;
+        boolean apSupportsBlocking = (cloudMode && bridgeTel != null)
+                ? bridgeTel.apSupportsEnforcement
+                : (controller != null && controller.supportsRealEnforcement());
 
         Map<String, String> employeeById = loadEmployeeNames();
         Map<String, String> deviceEmployeeLink = loadDeviceEmployeeIds();
@@ -170,6 +177,38 @@ public final class DeviceRiskEvaluator {
             }
         }
 
+        // 2b. In cloud mode, include unregistered hosts reported by Laptop Bridge Nmap scan
+        if (cloudMode) {
+            BridgeRelayState.BridgeScanSnapshot bridgeScan = BridgeRelayState.getLatestScanSnapshot();
+            if (bridgeScan != null && bridgeScan.hosts != null) {
+                for (BridgeRelayState.BridgeScanHost h : bridgeScan.hosts) {
+                    if (h.ipAddress == null || h.ipAddress.equals(bridgeScan.localIp)
+                            || h.ipAddress.equals(bridgeScan.gatewayIp)) continue;
+                    if (byIp.containsKey(h.ipAddress)) continue;
+
+                    NetworkBehaviourAnalyzer.DeviceBehaviourStats stats = statsMap.get(h.ipAddress);
+                    String name = (h.hostname != null && !h.hostname.isBlank() && !"-".equals(h.hostname))
+                            ? h.hostname
+                            : "Unregistered Host (" + h.ipAddress + ")";
+                    DeviceRiskProfile profile = scoreDevice(
+                            "UNREG",
+                            name,
+                            h.ipAddress,
+                            h.macAddress,
+                            "Unknown",
+                            "Unassigned",
+                            "Unregistered",
+                            "Detected (Bridge)",
+                            apSupportsBlocking ? "READY TO ENFORCE" : "BLOCKING UNAVAILABLE",
+                            stats != null ? stats.lastActivity : null,
+                            stats,
+                            false
+                    );
+                    byIp.put(h.ipAddress, profile);
+                }
+            }
+        }
+
         // 3. Include any IPs with active UNRESOLVED security alerts not already listed
         for (Map.Entry<String, NetworkBehaviourAnalyzer.DeviceBehaviourStats> entry : statsMap.entrySet()) {
             String ip = entry.getKey();
@@ -213,7 +252,12 @@ public final class DeviceRiskEvaluator {
             }
         }
         NetworkAccessController controller = AccessControlService.getController();
-        boolean apSupportsBlocking = controller != null && controller.supportsRealEnforcement();
+        boolean cloudMode = AppConfig.isCloudMode();
+        BridgeRelayState.BridgeTelemetry bridgeTel = (cloudMode && BridgeRelayState.isBridgeOnline())
+                ? BridgeRelayState.getLatestTelemetry() : null;
+        boolean apSupportsBlocking = (cloudMode && bridgeTel != null)
+                ? bridgeTel.apSupportsEnforcement
+                : (controller != null && controller.supportsRealEnforcement());
         NetworkBehaviourAnalyzer.DeviceBehaviourStats stats = report.perIpStats.get(ipAddress);
         return scoreDevice(
                 "UNREG",
