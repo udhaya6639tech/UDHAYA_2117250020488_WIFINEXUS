@@ -92,6 +92,9 @@ public class Main {
                 }
                 NetworkSecurityMonitor.start();
                 LiveConnectedDeviceManager.start();
+                if (!AppConfig.isCloudMode() && AppConfig.isAutoScanEnabled()) {
+                    NetworkDeviceScanner.startAutoScan(AppConfig.getAutoScanIntervalSeconds(), "auto", null);
+                }
             }, "WIFINEXUS-CLOUD-INIT");
             cloudInit.setDaemon(true);
             cloudInit.start();
@@ -116,6 +119,9 @@ public class Main {
             SocDashboardServer.startServer();
             NetworkSecurityMonitor.start();
             LiveConnectedDeviceManager.start();
+            if (AppConfig.isAutoScanEnabled()) {
+                NetworkDeviceScanner.startAutoScan(AppConfig.getAutoScanIntervalSeconds(), "auto", null);
+            }
             // Optionally bridge to cloud backend if configured in local config.properties / env
             if (!AppConfig.getBridgeCloudUrl().isBlank() && !AppConfig.getBridgeToken().isBlank()) {
                 WifinexusBridgeAgent.startAgent(AppConfig.getBridgeCloudUrl(), AppConfig.getBridgeToken(), false);

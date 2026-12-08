@@ -74,37 +74,66 @@ public class SecurityAlertManager {
     }
 
     public static boolean resolveAlert(int alertId, String resolvedBy) throws SQLException {
+        String lookupSql = "SELECT device_ip FROM security_alerts WHERE alert_id = ?";
         String sql = """
             UPDATE security_alerts
             SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
             WHERE alert_id = ?
             """;
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
-            statement.setInt(2, alertId);
-            boolean updated = statement.executeUpdate() > 0;
-            if (updated) {
-                AppLogger.security("ALERTS", "Alert #" + alertId + " marked Resolved by " + resolvedBy);
+        String resolvedIp = null;
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            try (PreparedStatement lookup = connection.prepareStatement(lookupSql)) {
+                lookup.setInt(1, alertId);
+                try (ResultSet rs = lookup.executeQuery()) {
+                    if (rs.next()) {
+                        resolvedIp = rs.getString("device_ip");
+                    }
+                }
             }
-            return updated;
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+                statement.setInt(2, alertId);
+                boolean updated = statement.executeUpdate() > 0;
+                if (updated) {
+                    if (resolvedIp != null && !resolvedIp.isBlank()) {
+                        com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(resolvedIp);
+                    }
+                    AppLogger.security("ALERTS", "Alert #" + alertId + " marked Resolved by " + resolvedBy);
+                }
+                return updated;
+            }
         }
     }
 
     public static int resolveAllUnresolved(String resolvedBy) throws SQLException {
+        String lookupSql = "SELECT DISTINCT device_ip FROM security_alerts WHERE status = 'Unresolved'";
         String sql = """
             UPDATE security_alerts
             SET status = 'Resolved', resolved_at = NOW(), resolved_by = ?
             WHERE status = 'Unresolved'
             """;
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
-            int count = statement.executeUpdate();
-            if (count > 0) {
-                AppLogger.security("ALERTS", "Resolved " + count + " open security alert(s) by " + resolvedBy);
+        List<String> resolvedIps = new ArrayList<>();
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            try (PreparedStatement lookup = connection.prepareStatement(lookupSql);
+                 ResultSet rs = lookup.executeQuery()) {
+                while (rs.next()) {
+                    String ip = rs.getString("device_ip");
+                    if (ip != null && !ip.isBlank()) {
+                        resolvedIps.add(ip);
+                    }
+                }
             }
-            return count;
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, resolvedBy == null ? "admin" : resolvedBy);
+                int count = statement.executeUpdate();
+                if (count > 0) {
+                    for (String ip : resolvedIps) {
+                        com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(ip);
+                    }
+                    AppLogger.security("ALERTS", "Resolved " + count + " open security alert(s) by " + resolvedBy);
+                }
+                return count;
+            }
         }
     }
 

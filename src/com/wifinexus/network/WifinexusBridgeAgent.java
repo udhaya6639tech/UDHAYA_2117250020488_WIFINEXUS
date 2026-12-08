@@ -111,8 +111,10 @@ public final class WifinexusBridgeAgent {
         com.wifinexus.hotspot.HotspotDeviceDiscoveryService localHotspotDiscovery =
                 new com.wifinexus.hotspot.HotspotDeviceDiscoveryService();
         int pollMs = AppConfig.getBridgePollIntervalMs();
+        int autoScanSec = Math.max(15, AppConfig.getAutoScanIntervalSeconds());
         boolean lastConnected = false;
         long lastHotspotSyncMs = 0L;
+        long lastAutoScanMs = 0L;
 
         while (running.get()) {
             try {
@@ -140,6 +142,11 @@ public final class WifinexusBridgeAgent {
                     if ((nowMs - lastHotspotSyncMs) >= 12_000L) {
                         lastHotspotSyncMs = nowMs;
                         relayLocalHotspotDiscovery(http, cloudBaseUrl, token, localHotspotDiscovery);
+                    }
+                    // Automatic 30-second hotspot subnet scan to detect newly connected unregistered devices
+                    if (AppConfig.isAutoScanEnabled() && (nowMs - lastAutoScanMs) >= (autoScanSec * 1000L)) {
+                        lastAutoScanMs = nowMs;
+                        executeLiveNmapScan(http, cloudBaseUrl, token, "auto-scan", ctx);
                     }
                 } else {
                     if (lastConnected) {

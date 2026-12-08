@@ -118,7 +118,9 @@ public class NetworkDeviceScanner {
     private static final Pattern VALID_SUBNET_PATTERN = Pattern.compile("^[0-9]{1,3}(?:\\.[0-9]{1,3}){3}(?:/(?:[1-9]|[12][0-9]|3[0-2]))?$");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final int MISSED_SCANS_BEFORE_REALERT = 4;
     private static final Set<String> alertedDevices = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Integer> missedScanCounts = new ConcurrentHashMap<>();
     private static final AtomicBoolean scanInProgress = new AtomicBoolean(false);
     private static volatile ScanResult lastScanResult = null;
 
@@ -294,11 +296,66 @@ public class NetworkDeviceScanner {
 
     public static void clearAlertCache() {
         alertedDevices.clear();
+        missedScanCounts.clear();
     }
 
     public static void clearAlertCacheForIp(String ipAddress) {
         if (ipAddress != null) {
-            alertedDevices.remove(ipAddress.trim());
+            String clean = ipAddress.trim();
+            alertedDevices.remove(clean);
+            alertedDevices.remove("UNAUTH:" + clean);
+            alertedDevices.remove("UNAUTH_REG:" + clean);
+            missedScanCounts.remove(clean);
+        }
+    }
+
+    /**
+     * Suppresses immediate 30-second auto-scan re-alerts for an IP whose alert was
+     * just resolved by an administrator, while the host remains present (or briefly
+     * sleeps on Wi-Fi). If the host truly disconnects for >= MISSED_SCANS_BEFORE_REALERT
+     * consecutive scans and later reconnects, a fresh alert and buzzer warning will fire.
+     */
+    public static void acknowledgeResolvedIp(String ipAddress) {
+        if (ipAddress == null || ipAddress.isBlank() || "UNKNOWN".equalsIgnoreCase(ipAddress.trim())) {
+            return;
+        }
+        String clean = ipAddress.trim();
+        alertedDevices.add("UNAUTH:" + clean);
+        alertedDevices.add("UNAUTH_REG:" + clean);
+        missedScanCounts.remove(clean);
+    }
+
+    public static boolean isIpAcknowledged(String ipAddress) {
+        if (ipAddress == null || ipAddress.isBlank()) {
+            return false;
+        }
+        String clean = ipAddress.trim();
+        return alertedDevices.contains("UNAUTH:" + clean) || alertedDevices.contains("UNAUTH_REG:" + clean);
+    }
+
+    public static void reconcileSeenIps(Set<String> seenIpsNow) {
+        if (seenIpsNow == null) return;
+        for (String ipNow : seenIpsNow) {
+            missedScanCounts.remove(ipNow);
+        }
+        Set<String> ipsToEvict = ConcurrentHashMap.newKeySet();
+        for (String key : alertedDevices) {
+            int idx = key.indexOf(':');
+            String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
+            if (!seenIpsNow.contains(ipKey)) {
+                int missed = missedScanCounts.merge(ipKey, 1, Integer::sum);
+                if (missed >= MISSED_SCANS_BEFORE_REALERT) {
+                    ipsToEvict.add(ipKey);
+                }
+            }
+        }
+        if (!ipsToEvict.isEmpty()) {
+            alertedDevices.removeIf(key -> {
+                int idx = key.indexOf(':');
+                String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
+                return ipsToEvict.contains(ipKey);
+            });
+            ipsToEvict.forEach(missedScanCounts::remove);
         }
     }
 
@@ -440,12 +497,45 @@ public class NetworkDeviceScanner {
                 }
             }
 
+            // Supplement Nmap with live local ARP/neighbor entries on the active Wi-Fi interface
+            // so firewalled phones/laptops/ESP32s on the hotspot are still detected reliably.
+            mergeLiveArpNeighbors(context, rawHosts);
+
+            // Track consecutive missed scans before evicting from alertedDevices:
+            // - Prevents Wi-Fi power-save sleep flaps (1-3 missed scans) from re-triggering
+            //   the ESP32 buzzer right after an admin resolves an alert.
+            // - Still clears truly disconnected hosts (>= 4 missed scans, ~2 min) so a
+            //   genuine reconnect fires a fresh alert and activates the buzzer.
+            Set<String> seenIpsNow = rawHosts.keySet();
+            for (String ipNow : seenIpsNow) {
+                missedScanCounts.remove(ipNow);
+            }
+            Set<String> ipsToEvict = ConcurrentHashMap.newKeySet();
+            for (String key : alertedDevices) {
+                int idx = key.indexOf(':');
+                String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
+                if (!seenIpsNow.contains(ipKey)) {
+                    int missed = missedScanCounts.merge(ipKey, 1, Integer::sum);
+                    if (missed >= MISSED_SCANS_BEFORE_REALERT) {
+                        ipsToEvict.add(ipKey);
+                    }
+                }
+            }
+            if (!ipsToEvict.isEmpty()) {
+                alertedDevices.removeIf(key -> {
+                    int idx = key.indexOf(':');
+                    String ipKey = idx >= 0 ? key.substring(idx + 1) : key;
+                    return ipsToEvict.contains(ipKey);
+                });
+                ipsToEvict.forEach(missedScanCounts::remove);
+            }
+
             DeviceDAO deviceDAO = new DeviceDAO();
             List<DetectedDevice> detectedList = new ArrayList<>();
             int authorizedCount = 0;
             int blockedCount = 0;
             int unauthorizedCount = 0;
-            boolean triggerEspAlert = false;
+            boolean anyNewAlertGenerated = false;
 
             for (Map.Entry<String, String[]> entry : rawHosts.entrySet()) {
                 String ip = entry.getKey();
@@ -488,22 +578,15 @@ public class NetworkDeviceScanner {
                 if (registered && DeviceDAO.isUnauthorizedStatus(record.authorizationStatus)) {
                     authStatus = "UNAUTHORIZED (" + record.enforcementStatus + ")";
                     blockedCount++;
-                    triggerEspAlert = true;
                     if (alertedDevices.add("UNAUTH_REG:" + ip)) {
-                        try {
-                            DeviceTarget target = new DeviceTarget(
-                                    record.deviceId, record.deviceName, ip,
-                                    record.macAddress != null ? record.macAddress : cleanMac,
-                                    record.deviceType
-                            );
-                            AccessControlService.markDeviceUnauthorized(target, "scanner");
-                            alertGenerated = true;
-                        } catch (Exception enfEx) {
-                            alertGenerated = SecurityAlertManager.generateAlertIfNotDuplicate(
-                                    ip,
-                                    "UNAUTHORIZED DEVICE",
-                                    "Unauthorized device '" + record.deviceName + "' (" + record.deviceId + ") detected on network"
-                            );
+                        alertGenerated = SecurityAlertManager.generateAlertIfNotDuplicate(
+                                ip,
+                                "UNAUTHORIZED DEVICE",
+                                "Unauthorized device '" + record.deviceName + "' (" + record.deviceId
+                                        + ") detected on " + context.effectiveScanSubnet
+                        );
+                        if (alertGenerated) {
+                            anyNewAlertGenerated = true;
                         }
                     }
                 } else if (registered && "Authorized".equalsIgnoreCase(record.authorizationStatus)) {
@@ -511,20 +594,21 @@ public class NetworkDeviceScanner {
                     authorizedCount++;
                     alertedDevices.remove("UNAUTH:" + ip);
                     alertedDevices.remove("UNAUTH_REG:" + ip);
+                    missedScanCounts.remove(ip);
                     DeviceStatusUpdater.updateConnectionStatus(ip, "Online");
                 } else if (isGateway) {
                     authStatus = "Gateway (Hotspot)";
                 } else if (isLocal) {
                     authStatus = "Local Host";
                 } else {
-                    authStatus = registered ? record.authorizationStatus : "Unregistered";
+                    authStatus = registered ? record.authorizationStatus : "UNAUTHORIZED (Unregistered)";
                     unauthorizedCount++;
-                    triggerEspAlert = true;
                     if (alertedDevices.add("UNAUTH:" + ip)) {
                         AccessControlService.handleUnregisteredDevice(
                                 ip, cleanMac, hostname, context.effectiveScanSubnet
                         );
                         alertGenerated = true;
+                        anyNewAlertGenerated = true;
                     }
                 }
 
@@ -534,10 +618,11 @@ public class NetworkDeviceScanner {
                 ));
             }
 
-            // Always sync ESP32 LED with overall global security state
-            AccessControlService.evaluateAndSyncEsp32State(
-                    triggerEspAlert ? "Network scan detected unauthorized/blocked device" : "Network scan completed"
-            );
+            // Sync ESP32 hardware immediately when a new unauthorized/unregistered alert is raised;
+            // avoid re-sending ALERT on routine 30s scans after an administrator has resolved alerts.
+            if (anyNewAlertGenerated) {
+                AccessControlService.evaluateAndSyncEsp32State("Network scan detected new unauthorized/unregistered device");
+            }
 
             long elapsed = System.currentTimeMillis() - startMs;
             String summary = String.format(
@@ -566,6 +651,65 @@ public class NetworkDeviceScanner {
         } finally {
             scanInProgress.set(false);
         }
+    }
+
+    /**
+     * Reads Linux ARP/neighbor cache on the active interface to catch active hotspot hosts
+     * (such as mobile phones or firewalled laptops) that drop Nmap ICMP/TCP probes.
+     * Only active REACHABLE/DELAY/PROBE entries or STALE entries confirmed reachable are merged.
+     */
+    private static void mergeLiveArpNeighbors(NetworkContext context, Map<String, String[]> rawHosts) {
+        if (context == null || context.interfaceName == null || "unknown".equalsIgnoreCase(context.interfaceName)) {
+            return;
+        }
+        String subnetPrefix = extractSlash24Prefix(context.effectiveScanSubnet);
+        Pattern neighPattern = Pattern.compile(
+                "^(\\d{1,3}(?:\\.\\d{1,3}){3})\\s+lladdr\\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+(\\S+).*$");
+        try {
+            ProcessBuilder pb = new ProcessBuilder("ip", "-4", "neigh", "show", "dev", context.interfaceName);
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    Matcher m = neighPattern.matcher(line.trim());
+                    if (!m.matches()) continue;
+                    String ip = m.group(1);
+                    String mac = m.group(2).toUpperCase();
+                    String state = m.group(3).toUpperCase();
+                    if (subnetPrefix != null && !ip.startsWith(subnetPrefix)) {
+                        continue;
+                    }
+                    boolean active = "REACHABLE".equals(state) || "DELAY".equals(state) || "PROBE".equals(state);
+                    if (!active && "STALE".equals(state)) {
+                        try {
+                            active = InetAddress.getByName(ip).isReachable(350);
+                        } catch (Exception ignored) {
+                            active = false;
+                        }
+                    }
+                    if (!active) {
+                        continue;
+                    }
+                    String[] existing = rawHosts.get(ip);
+                    if (existing == null) {
+                        rawHosts.put(ip, new String[]{"-", mac + " (ARP)"});
+                    } else if ("-".equals(existing[1]) || existing[1] == null || existing[1].isBlank()) {
+                        existing[1] = mac + " (ARP)";
+                    }
+                }
+            }
+            p.waitFor(3, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+            // Optional Linux ARP merge
+        }
+    }
+
+    private static String extractSlash24Prefix(String cidr) {
+        if (cidr == null || !cidr.endsWith("/24")) return null;
+        String base = cidr.substring(0, cidr.length() - 3);
+        int lastDot = base.lastIndexOf('.');
+        return lastDot > 0 ? base.substring(0, lastDot + 1) : null;
     }
 
     public static synchronized void startAutoScan(int intervalSeconds, String overrideSubnet, Consumer<ScanResult> onComplete) {

@@ -225,7 +225,7 @@ public final class AppConfig {
     }
 
     public static boolean isAutoScanEnabled() {
-        return getBoolean("network.auto.scan.enabled", "WIFINEXUS_AUTO_SCAN_ENABLED", false);
+        return getBoolean("network.auto.scan.enabled", "WIFINEXUS_AUTO_SCAN_ENABLED", true);
     }
 
     public static int getAutoScanIntervalSeconds() {

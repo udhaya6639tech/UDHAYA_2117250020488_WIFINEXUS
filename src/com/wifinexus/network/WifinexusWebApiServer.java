@@ -151,6 +151,7 @@ public final class WifinexusWebApiServer {
             server.createContext("/api/alerts/resolve-all", WifinexusWebApiServer::handleResolveAllAlerts);
             server.createContext("/api/network", WifinexusWebApiServer::handleNetwork);
             server.createContext("/api/network/scan", WifinexusWebApiServer::handleNetworkScan);
+            server.createContext("/api/network/auto-scan", WifinexusWebApiServer::handleNetworkAutoScan);
             server.createContext("/api/server", WifinexusWebApiServer::handleServerMonitor);
             server.createContext("/api/esp32", WifinexusWebApiServer::handleEsp32);
             server.createContext("/api/esp32/command", WifinexusWebApiServer::handleEsp32Command);
@@ -1084,6 +1085,37 @@ public final class WifinexusWebApiServer {
         }
     }
 
+    private static void handleNetworkAutoScan(HttpExchange ex) throws IOException {
+        if (handleCorsAndPreflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String actor = requireAuthenticatedActor(ex);
+        if (actor == null) return;
+
+        try {
+            if (AppConfig.isCloudMode()) {
+                sendJson(ex, 200, formatCloudBridgeNetworkJson());
+                return;
+            }
+            Map<String, String> body = parseJsonBody(ex);
+            boolean enable = "true".equalsIgnoreCase(body.get("enabled"));
+            int intervalSec = Math.max(15, parseIntOrDefault(body.get("intervalSeconds"), AppConfig.getAutoScanIntervalSeconds()));
+            if (enable) {
+                NetworkDeviceScanner.startAutoScan(intervalSec, "auto", null);
+                AppLogger.info("WEB-API", "30s automatic network scan ENABLED (" + intervalSec + "s) by web:" + actor);
+            } else {
+                NetworkDeviceScanner.stopAutoScan();
+                AppLogger.info("WEB-API", "Automatic network scan STOPPED by web:" + actor);
+            }
+            NetworkDeviceScanner.NetworkContext ctx = NetworkDeviceScanner.detectNetworkContext("auto");
+            sendJson(ex, 200, formatNetworkJson(ctx, NetworkDeviceScanner.getLastScanResult()));
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + q(safeMsg(e)) + "}");
+        }
+    }
+
     private static void handleEsp32(HttpExchange ex) throws IOException {
         if (handleCorsAndPreflight(ex)) return;
         if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -1123,11 +1155,12 @@ public final class WifinexusWebApiServer {
                     .append("\"lastServerError\":").append(q(cloud ? "" : WifinexusTcpServer.getLastServerError())).append(',')
                     .append("\"globalSafe\":").append(gs.safe).append(',')
                     .append("\"globalSummary\":").append(q(gs.summary)).append(',')
-                    .append("\"buzzerSupported\":false,")
+                    .append("\"buzzerSupported\":true,")
+                    .append("\"buzzerPin\":\"GPIO 23\",")
                     .append("\"greenLedPin\":\"GPIO 18\",")
                     .append("\"redLedPin\":\"GPIO 19\",")
                     .append("\"oledPins\":\"GPIO 21 (SDA) / GPIO 22 (SCL) @ 0x3C\",")
-                    .append("\"hardwareSpec\":\"ESP32-WROOM-32 DevKit V1 (ESP-IDF 6.1.1) | 2 LEDs + SSD1306 OLED | No Buzzer\",")
+                    .append("\"hardwareSpec\":\"ESP32-WROOM-32 DevKit V1 (ESP-IDF 6.1.1) | Green LED GPIO 18 | Red LED GPIO 19 | Active Buzzer GPIO 23 | SSD1306 OLED GPIO 21/22\",")
                     .append("\"events\":[");
             int start = Math.max(0, events.size() - 40);
             for (int i = start; i < events.size(); i++) {
@@ -1161,7 +1194,7 @@ public final class WifinexusWebApiServer {
                 AccessControlService.GlobalSecurityState gs = AccessControlService.getGlobalSecurityState();
                 if (!gs.safe) {
                     sendJson(ex, 409, "{\"sent\":false,\"connected\":true,\"error\":"
-                            + q("Refused to send SAFE while active threats remain: " + gs.summary + ". Resolve alerts and authorize/remove unauthorized devices first.")
+                            + q("Refused to send SAFE while active unresolved alerts remain (" + gs.unresolvedAlerts + " open). Resolve alerts in Security Alerts first to silence the buzzer.")
                             + "}");
                     return;
                 }
@@ -2213,26 +2246,41 @@ public final class WifinexusWebApiServer {
                     timestamp, message, iface, localIp, gwIp, subnet, hosts
             ));
 
-            // Flag unregistered non-gateway, non-laptop hosts in Cloud MySQL security_alerts
+            // Flag newly seen unregistered/unauthorized non-gateway, non-laptop hosts in Cloud MySQL security_alerts
+            boolean anyNewBridgeAlert = false;
+            java.util.Set<String> seenBridgeIps = java.util.concurrent.ConcurrentHashMap.newKeySet();
+            for (BridgeRelayState.BridgeScanHost h : hosts) {
+                if (h.ipAddress != null && !h.ipAddress.isBlank()) {
+                    seenBridgeIps.add(h.ipAddress.trim());
+                }
+            }
+            NetworkDeviceScanner.reconcileSeenIps(seenBridgeIps);
             for (BridgeRelayState.BridgeScanHost h : hosts) {
                 if (h.ipAddress == null || h.ipAddress.isBlank()
                         || h.ipAddress.equals(localIp) || h.ipAddress.equals(gwIp)) {
                     continue;
                 }
+                String cleanIp = h.ipAddress.trim();
                 DeviceDAO.DeviceRecord rec = null;
                 try {
-                    rec = deviceDAO.findByIp(h.ipAddress);
+                    rec = deviceDAO.findByIp(cleanIp);
                 } catch (Exception ignored) {
                 }
-                if (rec == null) {
-                    SecurityAlertManager.generateAlertIfNotDuplicate(
-                            h.ipAddress,
+                if (rec == null && !NetworkDeviceScanner.isIpAcknowledged(cleanIp)) {
+                    boolean created = SecurityAlertManager.generateAlertIfNotDuplicate(
+                            cleanIp,
                             "UNAUTHORIZED DEVICE",
-                            "Unregistered device (" + h.ipAddress + ") detected on " + subnet + " via Laptop Bridge Nmap scan"
+                            "Unregistered device (" + cleanIp + ") detected on " + subnet + " via Laptop Bridge Nmap scan"
                     );
+                    if (created) {
+                        NetworkDeviceScanner.acknowledgeResolvedIp(cleanIp);
+                        anyNewBridgeAlert = true;
+                    }
                 }
             }
-            syncCloudBridgeEsp32IfOnline();
+            if (anyNewBridgeAlert) {
+                syncCloudBridgeEsp32IfOnline();
+            }
 
             BridgeRelayState.completeCommand(new BridgeRelayState.CommandOutcome(commandId, ok, message, subnet));
             sendJson(ex, 200, "{\"recorded\":true,\"hostCount\":" + hosts.size() + "}");
@@ -2260,6 +2308,9 @@ public final class WifinexusWebApiServer {
         sb.append("\"cloudMode\":true,")
                 .append("\"bridgeConnected\":").append(bridgeOnline).append(',')
                 .append("\"bridgeHost\":").append(q(bt != null ? bt.agentHost : "")).append(',')
+                .append("\"autoScanRunning\":").append(bridgeOnline && AppConfig.isAutoScanEnabled()).append(',')
+                .append("\"autoScanIntervalSeconds\":").append(AppConfig.getAutoScanIntervalSeconds()).append(',')
+                .append("\"scanInProgress\":false,")
                 .append("\"interfaceName\":").append(q(iface)).append(',')
                 .append("\"localIp\":").append(q(localIp)).append(',')
                 .append("\"gatewayIp\":").append(q(gwIp)).append(',')
@@ -2408,7 +2459,11 @@ public final class WifinexusWebApiServer {
     private static String formatNetworkJson(NetworkDeviceScanner.NetworkContext ctx,
                                             NetworkDeviceScanner.ScanResult last) {
         StringBuilder sb = new StringBuilder("{");
-        sb.append("\"interfaceName\":").append(q(ctx != null ? ctx.interfaceName : "-")).append(',')
+        sb.append("\"cloudMode\":false,")
+                .append("\"autoScanRunning\":").append(NetworkDeviceScanner.isAutoScanRunning()).append(',')
+                .append("\"autoScanIntervalSeconds\":").append(AppConfig.getAutoScanIntervalSeconds()).append(',')
+                .append("\"scanInProgress\":").append(NetworkDeviceScanner.isScanInProgress()).append(',')
+                .append("\"interfaceName\":").append(q(ctx != null ? ctx.interfaceName : "-")).append(',')
                 .append("\"localIp\":").append(q(ctx != null ? ctx.localIp : "-")).append(',')
                 .append("\"gatewayIp\":").append(q(ctx != null ? ctx.gatewayIp : "-")).append(',')
                 .append("\"scanSubnet\":").append(q(ctx != null ? ctx.effectiveScanSubnet : "-")).append(',')

@@ -52,7 +52,7 @@
         network: ["Network Monitor", "Live Ubuntu Nmap subnet discovery relayed via authorized Laptop Bridge Agent"],
         alerts: ["Security Alerts", "Track and resolve live MySQL security incidents"],
         server: ["Server Monitor", "Live Java 21 API telemetry, JDBC pool stats, TCP connection audit logs & runtime info"],
-        esp32: ["ESP32 Controls", "Physical ESP32-WROOM-32 TCP port 5000 status & GPIO 18/19 LED controls (OLED only, no buzzer)"],
+        esp32: ["ESP32 Controls", "Physical ESP32-WROOM-32 TCP port 5000 status, GPIO 18/19 LEDs, GPIO 23 Active Buzzer & OLED"],
         database: ["Database Monitor", "Live MySQL health, all 14 schema tables, and enforcement audit trail"],
         logs: ["Application Logs", "Real password-redacted runtime logs streamed from the Java 21 backend"],
         staff: ["Admin & Staff", "Manage corporate employees and PBKDF2-SHA256 administrator accounts in MySQL"]
@@ -820,6 +820,27 @@
         }
     }
 
+    async function handleToggleAutoScan() {
+        const currentlyRunning = Boolean(state.network && state.network.autoScanRunning);
+        const btn = $("toggleAutoScanBtn");
+        btn.disabled = true;
+        try {
+            const netRes = await apiFetch("/api/network/auto-scan", {
+                method: "POST",
+                body: JSON.stringify({ enabled: !currentlyRunning, intervalSeconds: 30 })
+            });
+            state.network = netRes;
+            renderNetwork();
+            showToast(netRes.autoScanRunning
+                ? `Automatic hotspot scan enabled (every ${netRes.autoScanIntervalSeconds || 30}s).`
+                : "Automatic hotspot scan paused.");
+        } catch (err) {
+            showToast(`Could not toggle auto-scan: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
     async function handleEsp32Command(command) {
         const fb = $("espCmdFeedback");
         if (fb) fb.textContent = `Sending ${command} through authenticated Java backend to ESP32...`;
@@ -1212,14 +1233,22 @@
             $("overviewLedLabel").className = "badge badge-amber";
             $("overviewGreenLed").classList.remove("on");
             $("overviewRedLed").classList.remove("on");
+            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.remove("on");
+            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = "GPIO 23 · Active Buzzer (Disconnected)";
             $("overviewEspConnNote").textContent = o.cloudMode && !o.bridgeConnected
-                ? "Cloud dashboard & MySQL run independently 24/7. Start ./start-laptop-bridge.sh to relay physical ESP32 LEDs."
-                : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED state is unverified until ESP32 connects.`;
+                ? "Cloud dashboard & MySQL run independently 24/7. Start ./start-laptop-bridge.sh to relay physical ESP32 LEDs & Buzzer."
+                : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED/Buzzer state is unverified until ESP32 connects.`;
         } else {
-            $("overviewLedLabel").textContent = hwSafe ? "GREEN LED ON (CONNECTED)" : "RED LED ON (ALERT)";
+            $("overviewLedLabel").textContent = hwSafe ? "SAFE · GREEN LED ON · BUZZER OFF" : "ALERT · RED LED & BUZZER ON";
             $("overviewLedLabel").className = "badge " + (hwSafe ? "badge-green" : "badge-danger");
             $("overviewGreenLed").classList.toggle("on", hwSafe);
             $("overviewRedLed").classList.toggle("on", !hwSafe);
+            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.toggle("on", !hwSafe);
+            if ($("overviewBuzzerText")) {
+                $("overviewBuzzerText").textContent = hwSafe
+                    ? "GPIO 23 · Active Buzzer OFF (Silenced)"
+                    : "GPIO 23 · Active Buzzer ON (Alarm Sounding)";
+            }
             $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last heartbeat: ${o.lastHeartbeat || "Never"} | Last command: ${o.lastCommand || "None"}`;
         }
 
@@ -1559,32 +1588,56 @@
         $("netSubnet").textContent = n.scanSubnet || "-";
         $("netScanMessage").textContent = n.lastMessage || "";
 
+        const autoOn = Boolean(n.autoScanRunning);
+        const interval = n.autoScanIntervalSeconds || 30;
+        if ($("netAutoScanBadge")) {
+            $("netAutoScanBadge").textContent = autoOn
+                ? `AUTO-SCAN: ON (Every ${interval}s)`
+                : "AUTO-SCAN: OFF";
+            $("netAutoScanBadge").className = "badge " + (autoOn ? "badge-green" : "badge-amber");
+        }
+        if ($("toggleAutoScanBtn")) {
+            $("toggleAutoScanBtn").textContent = autoOn ? `Stop Auto-Scan (${interval}s)` : `Start Auto-Scan (${interval}s)`;
+            $("toggleAutoScanBtn").disabled = Boolean(n.cloudMode);
+        }
+
         if (n.cloudMode) {
             $("netBridgeBadge").textContent = n.bridgeConnected ? `BRIDGE: CONNECTED (${n.bridgeHost})` : "BRIDGE: OFFLINE";
             $("netBridgeBadge").className = "badge " + (n.bridgeConnected ? "badge-green" : "badge-amber");
             $("runNetworkScanBtn").disabled = !n.bridgeConnected;
         } else {
-            $("netBridgeBadge").textContent = "DIRECT LOCAL NMAP";
-            $("netBridgeBadge").className = "badge badge-cyan";
+            $("netBridgeBadge").textContent = n.scanInProgress ? "SCANNING SUBNET..." : "DIRECT LOCAL NMAP + ARP";
+            $("netBridgeBadge").className = "badge " + (n.scanInProgress ? "badge-amber" : "badge-cyan");
             $("runNetworkScanBtn").disabled = false;
         }
 
         $("networkTableBody").innerHTML = (n.detected || []).map((d) => {
             const st = String(d.authorizationStatus || "");
-            const badgeClass = st.includes("UNAUTHORIZED") || st.includes("Unregistered")
+            const isUnreg = !d.registered && !st.includes("Gateway") && !st.includes("Local Host");
+            const isSafeAuth = d.registered && st.toUpperCase().includes("AUTHORIZED") && !st.toUpperCase().includes("UNAUTHORIZED");
+            const badgeClass = (st.toUpperCase().includes("UNAUTHORIZED") || isUnreg)
                 ? "badge-danger"
-                : (st.includes("AUTHORIZED") ? "badge-green" : "badge-cyan");
+                : (isSafeAuth ? "badge-green" : "badge-cyan");
+            const displayStatus = isSafeAuth
+                ? "SAFE (Registered)"
+                : (isUnreg ? "UNAUTHORIZED (Unregistered)" : st);
+            const cleanMac = String(d.macAddress || "").replace(/\s*\(.*\)$/, "").trim();
             return `
                 <tr>
                     <td><code>${esc(d.ipAddress)}</code></td>
                     <td>${esc(d.hostname || "-")}</td>
                     <td><code>${esc(d.macAddress || "-")}</code></td>
-                    <td><span class="badge ${d.registered ? "badge-green" : "badge-amber"}">${d.registered ? "Registered" : "Detected Only"}</span></td>
+                    <td><span class="badge ${d.registered ? "badge-green" : "badge-amber"}">${d.registered ? "Registered" : "Unregistered"}</span></td>
                     <td>${esc(d.registeredName || "-")}</td>
-                    <td><span class="badge ${badgeClass}">${esc(st)}</span></td>
+                    <td><span class="badge ${badgeClass}">${esc(displayStatus)}</span></td>
+                    <td>
+                        ${isUnreg
+                            ? `<button class="btn btn-success btn-sm" data-hs-register="1" data-ip="${esc(d.ipAddress)}" data-mac="${esc(cleanMac)}" data-name="${esc(d.hostname || "")}">Register</button>`
+                            : '<span class="muted-text">-</span>'}
+                    </td>
                 </tr>
             `;
-        }).join("") || '<tr><td colspan="6" class="muted-text">No live subnet scan hosts reported yet.</td></tr>';
+        }).join("") || '<tr><td colspan="7" class="muted-text">No live subnet scan hosts reported yet.</td></tr>';
     }
 
     function renderAlerts() {
@@ -1687,12 +1740,18 @@
 
         $("espGreenLed").classList.toggle("on", connected && safe);
         $("espRedLed").classList.toggle("on", connected && !safe);
+        if ($("espBuzzerLed")) $("espBuzzerLed").classList.toggle("on", connected && !safe);
         $("espGreenState").textContent = connected
             ? (safe ? "ON – Network Safe" : "OFF – Alert Active")
             : "Disconnected (hardware state unverified)";
         $("espRedState").textContent = connected
             ? (safe ? "OFF – No Active Alert" : "ON – Unauthorized Device / Open Alert")
             : "Disconnected (hardware state unverified)";
+        if ($("espBuzzerState")) {
+            $("espBuzzerState").textContent = connected
+                ? (safe ? "OFF – Silenced (SAFE)" : "ON – Alarm Sounding (Resolve alerts or send SAFE to silence)")
+                : "Disconnected (hardware state unverified)";
+        }
 
         $("espPortVal").textContent = String(esp.port || 5000);
         $("espIpVal").textContent = esp.esp32Ip || "Not Connected";
@@ -1868,6 +1927,7 @@
         $("alertFilterSelect").addEventListener("change", renderAlerts);
         $("resolveAllAlertsBtn").addEventListener("click", handleResolveAllAlerts);
         $("runNetworkScanBtn").addEventListener("click", handleNetworkScan);
+        if ($("toggleAutoScanBtn")) $("toggleAutoScanBtn").addEventListener("click", handleToggleAutoScan);
         $("openAddDeviceBtn").addEventListener("click", () => openDeviceModal(null));
         $("saveDeviceBtn").addEventListener("click", handleSaveDevice);
 
@@ -1988,7 +2048,7 @@
             } else if (state.connectionState === "BACKEND_UNAVAILABLE" && !reconnectTimer) {
                 probeBackendAndSync();
             }
-        }, 15000);
+        }, 10000);
     }
 
     document.addEventListener("DOMContentLoaded", init);

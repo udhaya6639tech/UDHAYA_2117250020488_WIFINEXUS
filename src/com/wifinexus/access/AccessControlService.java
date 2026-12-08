@@ -349,10 +349,17 @@ public final class AccessControlService {
         try {
             int unresolved = SecurityAlertManager.getUnresolvedAlertCount();
             int unauthorized = deviceDAO.countUnauthorizedDevices();
-            boolean safe = (unresolved == 0 && unauthorized == 0);
-            String summary = safe
-                    ? "NETWORK SAFE (0 open alerts, 0 unauthorized devices)"
-                    : String.format("SECURITY ALERT (%d open alert(s), %d unauthorized device(s))", unresolved, unauthorized);
+            // Active hardware alarm (ESP32 Red LED + Buzzer) is driven by unresolved alerts:
+            // once an administrator resolves all open alerts, the alarm/buzzer silences to SAFE.
+            boolean safe = (unresolved == 0);
+            String summary;
+            if (unresolved == 0 && unauthorized == 0) {
+                summary = "NETWORK SAFE (0 open alerts, 0 unauthorized devices)";
+            } else if (unresolved == 0) {
+                summary = String.format("ALERTS RESOLVED (0 open alerts, %d unauthorized device(s) on watch)", unauthorized);
+            } else {
+                summary = String.format("SECURITY ALERT (%d open alert(s), %d unauthorized device(s))", unresolved, unauthorized);
+            }
             return new GlobalSecurityState(safe, unresolved, unauthorized, summary);
         } catch (SQLException e) {
             AppLogger.error("ACCESS", "Failed evaluating global security state", e);

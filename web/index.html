@@ -252,8 +252,12 @@
                                     <span>GPIO 19 &middot; Red LED (ALERT)</span>
                                 </div>
                                 <div class="led-indicator">
+                                    <span id="overviewBuzzerLed" class="led led-red"></span>
+                                    <span id="overviewBuzzerText">GPIO 23 &middot; Active Buzzer (OFF on SAFE, ON on ALERT)</span>
+                                </div>
+                                <div class="led-indicator">
                                     <span class="badge badge-cyan">OLED 0x3C</span>
-                                    <span>GPIO 21/22 &middot; SSD1306 Status Screen (No Buzzer)</span>
+                                    <span>GPIO 21/22 &middot; SSD1306 Status Screen</span>
                                 </div>
                                 <div id="overviewEspConnNote" class="mini-note">Cloud dashboard &amp; MySQL run independently 24/7. Physical ESP32 LEDs activate when the authorized laptop bridge is online.</div>
                             </div>
@@ -755,13 +759,15 @@
                                 <p id="netScanMessage" class="muted-text">Checking Laptop Bridge Agent status...</p>
                             </div>
                             <div class="btn-row">
+                                <span id="netAutoScanBadge" class="badge badge-green">AUTO-SCAN: 30s</span>
                                 <span id="netBridgeBadge" class="badge badge-muted">BRIDGE: CHECKING</span>
+                                <button id="toggleAutoScanBtn" class="btn btn-secondary">Auto-Scan (30s)</button>
                                 <button id="runNetworkScanBtn" class="btn btn-primary">Run Live Network Scan</button>
                             </div>
                         </div>
                         <div class="info-callout">
-                            <strong>Independent Cloud vs. Private LAN Scanning:</strong>
-                            The Render Java backend runs independently 24/7, but a cloud container cannot directly scan devices inside a private mobile hotspot subnet. To run live Ubuntu <code>nmap</code> scans on your hotspot LAN, start the authorized outbound bridge agent (<code>./start-laptop-bridge.sh</code>) on your laptop.
+                            <strong>Automatic 30-Second Hotspot Protection:</strong>
+                            Every 30 seconds, the Java 21 backend scans the active hotspot subnet (Nmap + Linux ARP/neighbor table). Any newly connected unregistered device automatically creates a MySQL security alert and activates the ESP32 Red LED + Active Buzzer (GPIO 23). Resolving open alerts immediately sends <code>SAFE</code> to silence the buzzer.
                         </div>
                         <div class="table-wrap">
                             <table class="data-table">
@@ -773,6 +779,7 @@
                                         <th>Registry Match</th>
                                         <th>Registered Name</th>
                                         <th>Security Status</th>
+                                        <th>Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="networkTableBody"></tbody>
@@ -910,6 +917,13 @@
                                             <div id="espRedState" class="muted-text">Disconnected (hardware state unverified)</div>
                                         </div>
                                     </div>
+                                    <div class="led-box">
+                                        <span id="espBuzzerLed" class="led led-red"></span>
+                                        <div>
+                                            <strong>ACTIVE BUZZER (GPIO 23)</strong>
+                                            <div id="espBuzzerState" class="muted-text">Disconnected (hardware state unverified)</div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -947,7 +961,7 @@
                                         <tr><td>Red Alert LED</td><td><code>GPIO 19</code></td><td>ON on <code>ALERT</code>, OFF on <code>SAFE</code></td></tr>
                                         <tr><td>SSD1306 OLED SDA</td><td><code>GPIO 21</code></td><td>I2C Data (address <code>0x3C</code>)</td></tr>
                                         <tr><td>SSD1306 OLED SCL</td><td><code>GPIO 22</code></td><td>I2C Clock (128&times;64 status screen)</td></tr>
-                                        <tr><td>Buzzer</td><td><em>Not Installed</em></td><td>Not configured in current firmware (2 LEDs + OLED only)</td></tr>
+                                        <tr><td>Active Buzzer</td><td><code>GPIO 23</code></td><td>ON on <code>ALERT</code>, OFF (silenced) on <code>SAFE</code> / alert resolved</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -1306,6 +1320,6 @@
 
     <div id="toast" class="toast hidden" role="alert"></div>
 
-    <script src="./app.js?v=8"></script>
+    <script src="./app.js?v=9"></script>
 </body>
 </html>
