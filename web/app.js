@@ -47,16 +47,16 @@
     let probeInFlight = false;
 
     const PAGE_META = {
-        overview: ["Overview Dashboard", "Corporate Wi-Fi Security Operations Center · Live Java 21 Backend & MySQL Telemetry"],
-        intelligence: ["Risk Intelligence", "Weighted 6-Indicator Java Risk Engine, Device Risk/Trust, Behaviour & Threat Impact Analysis"],
+        overview: ["Overview Dashboard", "Corporate Wi-Fi Security Operations Center · Live MySQL & ESP32 Telemetry"],
+        intelligence: ["Risk Intelligence", "Weighted 6-Indicator Risk Engine, Device Risk/Trust, Behaviour & Threat Impact Analysis"],
         hotspot: ["Hotspot Clients", "Live Connected Hotspot Device Discovery, Automatic MySQL Verification & Connection History"],
-        devices: ["Wi-Fi Devices", "Manage real MySQL devices with honest Access Point enforcement states"],
-        network: ["Network Monitor", "Live Ubuntu Nmap subnet discovery relayed via authorized Laptop Bridge Agent"],
+        devices: ["Wi-Fi Devices", "Manage MySQL devices with live Access Point enforcement states"],
+        network: ["Network Monitor", "Live Nmap + ARP hotspot device discovery against MySQL registry"],
         alerts: ["Security Alerts", "Track and resolve live MySQL security incidents"],
-        server: ["Server Monitor", "Live Java 21 API telemetry, JDBC pool stats, TCP connection audit logs & runtime info"],
-        esp32: ["ESP32 Controls", "Physical ESP32-WROOM-32 TCP port 5000 status, GPIO 18/19 LEDs, GPIO 23 Active Buzzer & OLED"],
-        database: ["Database Monitor", "Live MySQL health, all 14 schema tables, and enforcement audit trail"],
-        logs: ["Application Logs", "Real password-redacted runtime logs streamed from the Java 21 backend"],
+        server: ["Server Monitor", "Live server API telemetry, JDBC pool stats, TCP connection audit logs & runtime info"],
+        esp32: ["ESP32 Controls", "Physical ESP32 TCP port 5000 connection status and real hardware commands"],
+        database: ["Database Monitor", "Live MySQL health, all 15 schema tables, and enforcement audit trail"],
+        logs: ["Application Logs", "Real password-redacted runtime logs streamed from the server"],
         staff: ["Admin & Staff", "Manage corporate employees and PBKDF2-SHA256 administrator accounts in MySQL"]
     };
 
@@ -306,7 +306,7 @@
             return data;
         } catch (err) {
             if (err && err.name === "AbortError") {
-                const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s waiting for Local Docker Java backend (${base}${path}).`);
+                const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s waiting for backend (${base}${path}).`);
                 timeoutErr.errorCategory = "TIMEOUT";
                 timeoutErr.isNetworkError = true;
                 throw timeoutErr;
@@ -409,8 +409,7 @@
 
         let probeOk = false;
         try {
-            // 55s timeout to tolerate Render Free-tier cold start cleanly
-            const health = await apiFetch("/api/health", { method: "GET" }, 55000);
+            const health = await apiFetch("/api/health", { method: "GET" }, 20000);
             if (!health || typeof health !== "object" || typeof health.backendStatus !== "string") {
                 const invalidErr = new Error("Invalid JSON health payload from backend (missing backendStatus).");
                 invalidErr.errorCategory = "INVALID_JSON";
@@ -592,7 +591,7 @@
             renderChrome();
         } finally {
             btn.disabled = false;
-            btn.textContent = "Sign In to Live System";
+            btn.textContent = "Admin Sign In";
         }
     }
 
@@ -1194,36 +1193,31 @@
             const bannerText = banner.querySelector(".mode-banner-text");
             if (connected && state.authenticated) {
                 const scanNote = state.network && state.network.autoScanRunning
-                    ? ` · Auto-Scan ON (${state.network.autoScanIntervalSeconds || 30}s)`
+                    ? ` &middot; Auto-Scan ON (${state.network.autoScanIntervalSeconds || 30}s)`
                     : "";
-                const bridgeNote = state.overview && state.overview.cloudMode
-                    ? (state.overview.bridgeConnected
-                            ? ` · Laptop Bridge ONLINE (${esc(state.overview.bridgeHost)})`
-                            : " · Laptop Bridge OFFLINE")
-                    : " · LOCAL DOCKER SERVER · Local MySQL 8";
                 banner.className = "mode-banner mode-banner-live";
                 if (bannerText) {
                     bannerText.innerHTML =
-                        `<strong>LOCAL DOCKER SERVER (${esc(state.backendUrl)}):</strong> JAVA BACKEND CONNECTED + LOCAL MYSQL CONNECTED${bridgeNote}${scanNote}.`;
+                        `<strong>WIFINEXUS SERVER (${esc(state.backendUrl)}):</strong> Connected &middot; MySQL Connected${scanNote}.`;
                 }
             } else if (connected && !state.authenticated) {
                 banner.className = "mode-banner mode-banner-warn";
                 if (bannerText) {
                     bannerText.innerHTML =
-                        `<strong>LOCAL DOCKER SERVER (${esc(state.backendUrl)}):</strong> JAVA BACKEND CONNECTED · Sign in with your Local MySQL administrator account.`;
+                        `<strong>WIFINEXUS SERVER (${esc(state.backendUrl)}):</strong> Connected &middot; Sign in with your admin account.`;
                 }
             } else if (connecting) {
                 banner.className = "mode-banner mode-banner-warn";
                 if (bannerText) {
                     bannerText.innerHTML =
-                        `<strong>CONNECTING TO LOCAL DOCKER SERVER (${esc(state.backendUrl || "http://127.0.0.1:8085")})...</strong> Checking Java 21 backend &amp; Local MySQL health.`;
+                        `<strong>CONNECTING TO SERVER (${esc(state.backendUrl || "http://127.0.0.1:8085")})...</strong> Checking backend &amp; MySQL health.`;
                 }
             } else {
                 const retryText = state.reconnectCountdown > 0 ? ` Auto-retrying in ${state.reconnectCountdown}s...` : "";
                 banner.className = "mode-banner mode-banner-error";
                 if (bannerText) {
                     bannerText.innerHTML =
-                        `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> ${esc(state.lastErrorMessage || "Start local Docker stack with ./start-wifinexus-docker.sh.")}${retryText}`;
+                        `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> ${esc(state.lastErrorMessage || "Server is unreachable.")}${retryText}`;
                 }
             }
         }
@@ -1275,21 +1269,13 @@
         const connected = state.connectionState === "CONNECTED" && h;
         const connecting = state.connectionState === "CONNECTING";
 
-        setText("authBackendBadge", connected ? "JAVA BACKEND: CONNECTED" : (connecting ? "JAVA BACKEND: CONNECTING..." : "JAVA BACKEND: UNAVAILABLE"));
+        setText("authBackendBadge", connected ? "SERVER: CONNECTED" : (connecting ? "SERVER: CONNECTING..." : "SERVER: UNAVAILABLE"));
         setClass("authBackendBadge", "badge " + (connected ? "badge-green" : (connecting ? "badge-amber" : "badge-danger")));
 
         setText("authDbBadge", connected
-            ? (h.databaseConnected ? `LOCAL MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "LOCAL MYSQL: DISCONNECTED")
-            : "LOCAL MYSQL: UNKNOWN");
+            ? (h.databaseConnected ? `MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "MYSQL: DISCONNECTED")
+            : "MYSQL: UNKNOWN");
         setClass("authDbBadge", "badge " + (connected ? (h.databaseConnected ? "badge-green" : "badge-danger") : "badge-muted"));
-
-        if (connected && h.cloudMode) {
-            setText("authBridgeBadge", h.bridgeConnected ? "LAPTOP BRIDGE: ONLINE" : "LAPTOP BRIDGE: OFFLINE");
-            setClass("authBridgeBadge", "badge " + (h.bridgeConnected ? "badge-green" : "badge-amber"));
-        } else {
-            setText("authBridgeBadge", connected ? "LOCAL DOCKER SERVER" : "LAPTOP BRIDGE: UNKNOWN");
-            setClass("authBridgeBadge", "badge " + (connected ? "badge-cyan" : "badge-muted"));
-        }
 
         setText("authEspBadge", connected
             ? (h.esp32Connected ? "ESP32: ONLINE" : "ESP32: OFFLINE")
@@ -1300,13 +1286,13 @@
         if (state.lastErrorMessage) {
             setHtml("authErrorDetail", `${esc(state.lastErrorMessage)} (Target: <code id="authFailedUrl">${esc(state.backendUrl || "http://127.0.0.1:8085")}</code>). `);
         } else {
-            setHtml("authErrorDetail", `Could not reach the Local Docker Java 21 backend at <code id="authFailedUrl">${esc(state.backendUrl || "http://127.0.0.1:8085")}</code>.`);
+            setHtml("authErrorDetail", `Could not reach the WIFINEXUS server at <code id="authFailedUrl">${esc(state.backendUrl || "http://127.0.0.1:8085")}</code>.`);
         }
 
         const needsSetup = Boolean(connected && h.databaseConnected && h.hasAnyAdmin === false);
         toggleClass("setupForm", "hidden", !needsSetup);
         toggleClass("loginForm", "hidden", needsSetup);
-        setText("authPanelTitle", needsSetup ? "Initial Local MySQL Admin Setup" : "WIFINEXUS Local Docker Sign-In");
+        setText("authPanelTitle", needsSetup ? "Initial Admin Setup" : "Admin Sign-In");
         setDisabled("loginSubmitBtn", !connected);
     }
 
@@ -1342,68 +1328,59 @@
         $("kpiConnSub").textContent = `${o.serverConnections ?? 0} TCP server connection logs`;
 
         const espConnected = Boolean(o.esp32Connected);
-        // Never show ALERT/buzzer active before ESP32 acknowledges it
         const confirmedAlert = o.confirmedAlertActive === true;
         const confirmedSafe = o.confirmedAlertActive === false;
         const execStatus = String(o.lastCommandStatus || "IDLE").toUpperCase();
         if (!espConnected) {
-            $("kpiEspState").textContent = o.databaseConnected ? "DB OK · ESP OFF" : "DB OFFLINE";
-            $("kpiEspState").style.color = o.databaseConnected ? "var(--amber)" : "var(--red)";
-            $("kpiEspSub").textContent = o.cloudMode && !o.bridgeConnected
-                ? `MySQL ${o.databaseLatencyMs}ms · Bridge offline`
-                : `MySQL ${o.databaseLatencyMs}ms · ESP32 offline`;
+            setText("kpiEspState", o.databaseConnected ? "DB OK · ESP OFF" : "DB OFFLINE");
+            if ($("kpiEspState")) $("kpiEspState").style.color = o.databaseConnected ? "var(--amber)" : "var(--red)";
+            setText("kpiEspSub", `MySQL ${o.databaseLatencyMs}ms · ESP32 offline`);
         } else if (confirmedAlert) {
-            $("kpiEspState").textContent = "ESP32 ALERT (ACK)";
-            $("kpiEspState").style.color = "var(--red)";
-            $("kpiEspSub").textContent = `${o.esp32Ip} · Red LED + Buzzer ON`;
+            setText("kpiEspState", "ESP32 ALERT (ACK)");
+            if ($("kpiEspState")) $("kpiEspState").style.color = "var(--red)";
+            setText("kpiEspSub", `${o.esp32Ip} · Physical alert active`);
         } else if (confirmedSafe) {
-            $("kpiEspState").textContent = "ESP32 SAFE (ACK)";
-            $("kpiEspState").style.color = "var(--green)";
-            $("kpiEspSub").textContent = `${o.esp32Ip} · Green LED ON · Buzzer OFF`;
+            setText("kpiEspState", "ESP32 SAFE (ACK)");
+            if ($("kpiEspState")) $("kpiEspState").style.color = "var(--green)";
+            setText("kpiEspSub", `${o.esp32Ip} · Physical state SAFE`);
         } else {
-            $("kpiEspState").textContent = `ESP32 ${execStatus}`;
-            $("kpiEspState").style.color = "var(--amber)";
-            $("kpiEspSub").textContent = `${o.esp32Ip} · Awaiting hardware ACK`;
+            setText("kpiEspState", `ESP32 ${execStatus}`);
+            if ($("kpiEspState")) $("kpiEspState").style.color = "var(--amber)";
+            setText("kpiEspSub", `${o.esp32Ip} · Awaiting hardware ACK`);
         }
 
-        $("overviewApBadge").textContent = o.apSupportsEnforcement ? o.apMode : "MONITORING ONLY";
-        $("overviewApBadge").className = "badge " + (o.apSupportsEnforcement ? "badge-green" : "badge-amber");
-        $("overviewApSummary").textContent = o.apSummary || o.apAdapter || "";
+        setText("overviewApBadge", o.apSupportsEnforcement ? o.apMode : "MONITORING ONLY");
+        setClass("overviewApBadge", "badge " + (o.apSupportsEnforcement ? "badge-green" : "badge-amber"));
+        setText("overviewApSummary", o.apSummary || o.apAdapter || "");
+
+        setText("overviewEspIp", espConnected ? (o.esp32Ip || "Connected") : "Not Connected");
+        setText("overviewEspPort", String(o.tcpPort || 5000));
+        setText("overviewEspAck", o.lastAckMessage && o.lastAckMessage !== "None" ? o.lastAckMessage : "None");
 
         if (!espConnected) {
-            $("overviewLedLabel").textContent = o.cloudMode && !o.bridgeConnected ? "BRIDGE OFFLINE" : "ESP32 DISCONNECTED";
-            $("overviewLedLabel").className = "badge badge-amber";
-            $("overviewGreenLed").classList.remove("on");
-            $("overviewRedLed").classList.remove("on");
-            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.remove("on");
-            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = "GPIO 23 · Active Buzzer (Disconnected)";
-            $("overviewEspConnNote").textContent = o.cloudMode && !o.bridgeConnected
-                ? "Cloud dashboard & MySQL run independently 24/7. Start ./start-laptop-bridge.sh to relay physical ESP32 LEDs & Buzzer."
-                : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED/Buzzer state is unverified until ESP32 connects.`;
+            setText("overviewLedLabel", "DISCONNECTED");
+            setClass("overviewLedLabel", "badge badge-danger");
+            setText("overviewEspConnState", "DISCONNECTED");
+            if ($("overviewEspConnState")) $("overviewEspConnState").style.color = "var(--red)";
+            setText("overviewEspConnNote", `Waiting for physical ESP32 connection on TCP port ${o.tcpPort || 5000}.`);
         } else if (confirmedAlert) {
-            $("overviewLedLabel").textContent = "CONFIRMED ALERT · RED LED & BUZZER ON";
-            $("overviewLedLabel").className = "badge badge-danger";
-            $("overviewGreenLed").classList.remove("on");
-            $("overviewRedLed").classList.add("on");
-            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.add("on");
-            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = "GPIO 23 · Active Buzzer ON (ACK Confirmed)";
-            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last ACK: ${o.lastAckMessage || "ACK:ALERT"} | Last command: ${o.lastCommand || "None"}`;
+            setText("overviewLedLabel", "CONNECTED · ALERT");
+            setClass("overviewLedLabel", "badge badge-danger");
+            setText("overviewEspConnState", "CONNECTED (ALERT)");
+            if ($("overviewEspConnState")) $("overviewEspConnState").style.color = "var(--red)";
+            setText("overviewEspConnNote", `Physical ESP32 connected (${o.esp32Ip}) | Last ACK: ${o.lastAckMessage || "ACK:ALERT"} | Last command: ${o.lastCommand || "None"}`);
         } else if (confirmedSafe) {
-            $("overviewLedLabel").textContent = "CONFIRMED SAFE · GREEN LED ON · BUZZER OFF";
-            $("overviewLedLabel").className = "badge badge-green";
-            $("overviewGreenLed").classList.add("on");
-            $("overviewRedLed").classList.remove("on");
-            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.remove("on");
-            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = "GPIO 23 · Active Buzzer OFF (ACK Confirmed)";
-            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last ACK: ${o.lastAckMessage || "ACK:SAFE"} | Last command: ${o.lastCommand || "None"}`;
+            setText("overviewLedLabel", "CONNECTED · SAFE");
+            setClass("overviewLedLabel", "badge badge-green");
+            setText("overviewEspConnState", "CONNECTED (SAFE)");
+            if ($("overviewEspConnState")) $("overviewEspConnState").style.color = "var(--green)";
+            setText("overviewEspConnNote", `Physical ESP32 connected (${o.esp32Ip}) | Last ACK: ${o.lastAckMessage || "ACK:SAFE"} | Last command: ${o.lastCommand || "None"}`);
         } else {
-            $("overviewLedLabel").textContent = `UNVERIFIED (${execStatus})`;
-            $("overviewLedLabel").className = "badge badge-amber";
-            $("overviewGreenLed").classList.remove("on");
-            $("overviewRedLed").classList.remove("on");
-            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.remove("on");
-            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = `GPIO 23 · Awaiting ESP32 ACK (${execStatus})`;
-            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Status: ${execStatus} | Last command: ${o.lastCommand || "None"}`;
+            setText("overviewLedLabel", `CONNECTED (${execStatus})`);
+            setClass("overviewLedLabel", "badge badge-amber");
+            setText("overviewEspConnState", `CONNECTED (${execStatus})`);
+            if ($("overviewEspConnState")) $("overviewEspConnState").style.color = "var(--amber)";
+            setText("overviewEspConnNote", `Physical ESP32 connected (${o.esp32Ip}) | Status: ${execStatus} | Last command: ${o.lastCommand || "None"}`);
         }
 
         const recent = state.alerts.slice(0, 6);
@@ -1755,15 +1732,9 @@
             $("toggleAutoScanBtn").disabled = Boolean(n.cloudMode);
         }
 
-        if (n.cloudMode) {
-            $("netBridgeBadge").textContent = n.bridgeConnected ? `BRIDGE: CONNECTED (${n.bridgeHost})` : "BRIDGE: OFFLINE";
-            $("netBridgeBadge").className = "badge " + (n.bridgeConnected ? "badge-green" : "badge-amber");
-            $("runNetworkScanBtn").disabled = !n.bridgeConnected;
-        } else {
-            $("netBridgeBadge").textContent = n.scanInProgress ? "SCANNING SUBNET..." : "DIRECT LOCAL NMAP + ARP";
-            $("netBridgeBadge").className = "badge " + (n.scanInProgress ? "badge-amber" : "badge-cyan");
-            $("runNetworkScanBtn").disabled = false;
-        }
+        setText("netBridgeBadge", n.scanInProgress ? "SCANNING SUBNET..." : "NMAP + ARP READY");
+        setClass("netBridgeBadge", "badge " + (n.scanInProgress ? "badge-amber" : "badge-cyan"));
+        setDisabled("runNetworkScanBtn", false);
 
         $("networkTableBody").innerHTML = (n.detected || []).map((d) => {
             const st = String(d.authorizationStatus || "");
@@ -1830,7 +1801,7 @@
 
         $("srvTcpBadge").textContent = s.tcpServerRunning
             ? `TCP ${s.tcpPort}: RUNNING (${s.esp32Connected ? "ESP32 CONNECTED" : "WAITING"})`
-            : `TCP ${s.tcpPort}: DISCONNECTED (BRIDGE OFFLINE)`;
+            : `TCP ${s.tcpPort}: STOPPED`;
         $("srvTcpBadge").className = "badge " + (s.tcpServerRunning ? "badge-green" : "badge-amber");
 
         $("serverLogsBody").innerHTML = (s.logs || []).map((l) => `
@@ -1847,8 +1818,6 @@
         if (info) {
             const items = [
                 ["Backend API URL", state.backendUrl],
-                ["Deployment Mode", info.cloudMode ? "Render Docker Java 21 Cloud Backend" : "Direct Local Java 21 Backend"],
-                ["Laptop Bridge Agent", info.cloudMode ? (info.bridgeConnected ? `CONNECTED (${info.bridgeHost})` : "OFFLINE") : "Direct Local"],
                 ["Application Version", info.version],
                 ["Java Runtime", info.javaVersion],
                 ["Backend Host OS", info.osName],
@@ -1872,50 +1841,27 @@
         const esp = state.esp32;
         if (!esp) return;
         const connected = Boolean(esp.connected);
-        // Hardware LED/Buzzer state is shown as active ONLY after real ESP32 ACK confirmation
         const confirmedAlert = esp.confirmedAlertActive === true;
         const confirmedSafe = esp.confirmedAlertActive === false;
         const execStatus = String(esp.lastCommandStatus || "IDLE").toUpperCase();
 
-        if (esp.cloudMode) {
-            $("espBridgeBadge").textContent = esp.bridgeConnected ? `BRIDGE: CONNECTED (${esp.bridgeHost})` : "BRIDGE: OFFLINE";
-            $("espBridgeBadge").className = "badge " + (esp.bridgeConnected ? "badge-green" : "badge-amber");
-        } else {
-            $("espBridgeBadge").textContent = "DIRECT LOCAL TCP";
-            $("espBridgeBadge").className = "badge badge-cyan";
+        setText("espConnBadge", connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED");
+        setClass("espConnBadge", "badge " + (connected ? "badge-green" : "badge-danger"));
+
+        const physState = !connected
+            ? "DISCONNECTED"
+            : (confirmedAlert ? "CONNECTED · ALERT (ACK)" : (confirmedSafe ? "CONNECTED · SAFE (ACK)" : `CONNECTED (${execStatus})`));
+        setText("espPhysicalStateVal", physState);
+        if ($("espPhysicalStateVal")) {
+            $("espPhysicalStateVal").style.color = !connected
+                ? "var(--red)"
+                : (confirmedAlert ? "var(--red)" : (confirmedSafe ? "var(--green)" : "var(--amber)"));
         }
 
-        $("espConnBadge").textContent = connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED";
-        $("espConnBadge").className = "badge " + (connected ? "badge-green" : "badge-danger");
-
-        $("oledWifiLine").textContent = connected ? "WIFI: CONNECTED" : "ESP32: DISCONNECTED";
-        $("oledServerLine").textContent = esp.serverRunning ? `SERVER: ONLINE :${esp.port}` : "SERVER: OFFLINE";
-        $("oledStatusLine").textContent = !connected
-            ? "STATUS: OFFLINE"
-            : (confirmedAlert ? "STATUS: ALERT (ACK)" : (confirmedSafe ? "STATUS: SAFE (ACK)" : `STATUS: ${execStatus}`));
-        $("oledStatusLine").className = "oled-line oled-status" + (!connected || confirmedAlert ? " alert" : "");
-
-        $("espGreenLed").classList.toggle("on", connected && confirmedSafe);
-        $("espRedLed").classList.toggle("on", connected && confirmedAlert);
-        if ($("espBuzzerLed")) $("espBuzzerLed").classList.toggle("on", connected && confirmedAlert);
-        $("espGreenState").textContent = !connected
-            ? "Disconnected (hardware state unverified)"
-            : (confirmedSafe ? "ON – Confirmed by ESP32 ACK:SAFE" : (confirmedAlert ? "OFF – Alert Confirmed Active" : `Unverified (${execStatus})`));
-        $("espRedState").textContent = !connected
-            ? "Disconnected (hardware state unverified)"
-            : (confirmedAlert ? "ON – Confirmed by ESP32 ACK:ALERT" : (confirmedSafe ? "OFF – Confirmed SAFE" : `Unverified (${execStatus})`));
-        if ($("espBuzzerState")) {
-            $("espBuzzerState").textContent = !connected
-                ? "Disconnected (hardware state unverified)"
-                : (confirmedAlert
-                    ? "ON – Confirmed Active via BC547 (Resolve alerts to silence)"
-                    : (confirmedSafe ? "OFF – Confirmed Silenced (ACK:SAFE)" : `Unverified (${execStatus})`));
-        }
-
-        $("espPortVal").textContent = String(esp.port || 5000);
-        $("espIpVal").textContent = esp.esp32Ip || "Not Connected";
-        $("espHbVal").textContent = esp.lastHeartbeat || "Never";
-        $("espCmdVal").textContent = esp.lastCommand || "None";
+        setText("espPortVal", String(esp.port || 5000));
+        setText("espIpVal", esp.esp32Ip || "Not Connected");
+        setText("espHbVal", esp.lastHeartbeat || "Never");
+        setText("espCmdVal", esp.lastCommand || "None");
         if ($("espExecStatusVal")) {
             $("espExecStatusVal").textContent = execStatus;
             $("espExecStatusVal").style.color = execStatus === "ACKNOWLEDGED" ? "var(--green)"
@@ -1932,9 +1878,9 @@
             if (el) el.disabled = !connected;
         });
 
-        $("espEventsLog").textContent = (esp.events && esp.events.length)
+        setText("espEventsLog", (esp.events && esp.events.length)
             ? esp.events.join("\n")
-            : "No ESP32 TCP events recorded.";
+            : "No ESP32 TCP events recorded.");
 
         const histEl = $("espCommandHistoryBody");
         if (histEl) {
@@ -2064,7 +2010,7 @@
         const connected = Boolean(esp && esp.connected);
         $("footerEspBadge").textContent = connected
             ? `ESP32 CONNECTED (${esp.esp32Ip})`
-            : (esp && esp.cloudMode && !esp.bridgeConnected ? "ESP32: BRIDGE OFFLINE" : "ESP32: DISCONNECTED");
+            : "ESP32: DISCONNECTED";
         $("footerEspBadge").className = "badge " + (connected ? "badge-green" : "badge-amber");
 
         if (o && o.riskDataAvailable) {
@@ -2168,7 +2114,7 @@
             const validUrl = normalizeValidBackendUrl(raw);
             const fb = $("connectModalFeedback");
             if (!validUrl) {
-                if (fb) fb.textContent = "Enter http://127.0.0.1:8085 (Local Docker) or a private https:// tunnel URL (not a github.io URL).";
+                if (fb) fb.textContent = "Enter http://127.0.0.1:8085 or a valid https:// server URL.";
                 return;
             }
             if (fb) fb.textContent = "Testing live /api/health endpoint...";

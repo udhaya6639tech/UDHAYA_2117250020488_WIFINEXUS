@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0b101c">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
     <title>WIFINEXUS | Corporate Wi-Fi Security Operations Center</title>
     <link rel="icon" type="image/png" href="./assets/wifinexus.png">
-    <link rel="stylesheet" href="./style.css?v=6">
+    <link rel="stylesheet" href="./style.css?v=7">
 </head>
 <body>
     <div id="mobileOverlay" class="mobile-overlay" aria-hidden="true"></div>
@@ -64,13 +66,13 @@
 
             <div class="sidebar-footer">
                 <div class="sidebar-status-box">
-                    <div class="mini-label">JAVA 21 BACKEND</div>
+                    <div class="mini-label">WIFINEXUS SERVER</div>
                     <div id="sidebarModeText" class="mini-value text-amber">CONNECTING...</div>
                     <div id="sidebarUserText" class="muted-text" style="font-size:0.74rem;margin-top:3px;">Not signed in</div>
                 </div>
                 <button id="openConnectModalBtn" class="btn btn-outline btn-full">Backend Settings</button>
                 <button id="logoutBtn" class="btn btn-secondary btn-full hidden">Sign Out</button>
-                <div class="version-text">WIFINEXUS v2.5 &middot; Java 21 SOC</div>
+                <div class="version-text">WIFINEXUS v2.5</div>
             </div>
         </aside>
 
@@ -82,7 +84,7 @@
                     <button id="menuToggleBtn" class="icon-btn mobile-only" aria-label="Open Navigation">&#9776;</button>
                     <div>
                         <h1 id="pageTitle" class="page-title">Overview Dashboard</h1>
-                        <p id="pageSubtitle" class="page-subtitle">Corporate Wi-Fi Security Operations Center &middot; Live Java 21 Backend &amp; MySQL Telemetry</p>
+                        <p id="pageSubtitle" class="page-subtitle">Corporate Wi-Fi Security Operations Center &middot; Live MySQL &amp; ESP32 Telemetry</p>
                     </div>
                 </div>
                 <div class="topbar-right">
@@ -93,10 +95,10 @@
                 </div>
             </header>
 
-            <!-- Live Connection Status Banner (Zero Demo Data, Auto-Reconnecting) -->
+            <!-- Live Connection Status Banner -->
             <div id="modeBanner" class="mode-banner mode-banner-warn" role="status">
                 <div class="mode-banner-text">
-                    Connecting to the deployed WIFINEXUS Java 21 REST backend...
+                    Connecting to the WIFINEXUS server...
                 </div>
                 <div class="btn-row">
                     <button id="bannerRetryBtn" class="btn btn-secondary btn-sm">Retry Now</button>
@@ -104,63 +106,60 @@
                 </div>
             </div>
 
-            <!-- Authentication / Backend Gate -->
+            <!-- Authentication Gate -->
             <section id="authGate" class="content">
                 <div class="auth-panel">
                     <div class="auth-panel-header">
                         <img src="./assets/wifinexus.png" alt="WIFINEXUS Logo" class="brand-logo">
                         <div>
-                            <h2 id="authPanelTitle" style="font-size:1.15rem;color:var(--cyan);">WIFINEXUS Administrator Sign-In</h2>
-                            <p class="muted-text" style="font-size:0.8rem;">PBKDF2-SHA256 Authentication &middot; Java 21 Backend &middot; Persistent MySQL</p>
+                            <h2 id="authPanelTitle" style="font-size:1.15rem;color:var(--cyan);">Admin Sign-In</h2>
+                            <p class="muted-text" style="font-size:0.8rem;">PBKDF2-SHA256 Authentication &middot; MySQL</p>
                         </div>
                     </div>
 
                     <div class="auth-health-strip">
-                        <span id="authBackendBadge" class="badge badge-amber">BACKEND: CHECKING</span>
+                        <span id="authBackendBadge" class="badge badge-amber">SERVER: CHECKING</span>
                         <span id="authDbBadge" class="badge badge-muted">MYSQL: UNKNOWN</span>
-                        <span id="authBridgeBadge" class="badge badge-muted">BRIDGE: UNKNOWN</span>
                         <span id="authEspBadge" class="badge badge-muted">ESP32: UNKNOWN</span>
                     </div>
 
                     <div id="authUnavailableHelp" class="info-callout hidden">
-                        <strong>LOCAL DOCKER SERVER STATUS:</strong>
-                        <span id="authErrorDetail">Could not reach the Local Docker Java 21 backend at <code id="authFailedUrl">http://127.0.0.1:8085</code>.</span>
-                        Start your Ubuntu local Docker stack with <code>./start-wifinexus-docker.sh</code> (or open <code>http://127.0.0.1:8085/</code> directly on your laptop).
-                        For remote HTTPS access, configure a secure HTTPS tunnel URL under <strong>Backend Settings</strong>.
-                        No simulated or demo data is ever displayed.
+                        <strong>SERVER STATUS:</strong>
+                        <span id="authErrorDetail">Could not reach the WIFINEXUS server at <code id="authFailedUrl">http://127.0.0.1:8085</code>.</span>
+                        Ensure the WIFINEXUS backend server is running or update the URL under <strong>Backend Settings</strong>.
                     </div>
 
-                    <!-- Initial Local Admin Setup Form (only shown when local MySQL admins table is empty) -->
+                    <!-- Initial Admin Setup Form (only shown when MySQL admins table is empty) -->
                     <form id="setupForm" class="form-group hidden" style="gap:12px;">
                         <div class="info-callout">
-                            <strong>First-Time Local MySQL Setup:</strong>
-                            Connected to your Local Docker MySQL 8 database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
+                            <strong>First-Time Setup:</strong>
+                            Create your initial admin account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
                         </div>
                         <div class="form-group">
-                            <label for="setupUsername">New Administrator Username</label>
+                            <label for="setupUsername">New Admin Username</label>
                             <input id="setupUsername" type="text" class="input-control" minlength="3" maxlength="50" placeholder="e.g. admin" required>
                         </div>
                         <div class="form-group">
                             <label for="setupPassword">New Password (min 8 characters)</label>
-                            <input id="setupPassword" type="password" class="input-control" minlength="8" maxlength="128" placeholder="Strong administrator password" required>
+                            <input id="setupPassword" type="password" class="input-control" minlength="8" maxlength="128" placeholder="Strong admin password" required>
                         </div>
                         <div id="setupFeedback" class="form-feedback"></div>
-                        <button id="setupSubmitBtn" type="submit" class="btn btn-primary">Create Initial Administrator</button>
+                        <button id="setupSubmitBtn" type="submit" class="btn btn-primary">Create Admin Account</button>
                     </form>
 
-                    <!-- Standard Admin Login Form -->
+                    <!-- Admin Login Form -->
                     <form id="loginForm" class="form-group" style="gap:12px;">
                         <div class="form-group">
-                            <label for="loginUsername">Administrator Username</label>
-                            <input id="loginUsername" type="text" class="input-control" autocomplete="username" placeholder="Enter MySQL admin username" required>
+                            <label for="loginUsername">Admin Username</label>
+                            <input id="loginUsername" type="text" class="input-control" autocomplete="username" placeholder="Enter admin username" required>
                         </div>
                         <div class="form-group">
                             <label for="loginPassword">Password</label>
-                            <input id="loginPassword" type="password" class="input-control" autocomplete="current-password" placeholder="Enter administrator password" required>
+                            <input id="loginPassword" type="password" class="input-control" autocomplete="current-password" placeholder="Enter password" required>
                         </div>
                         <div id="loginFeedback" class="form-feedback"></div>
                         <div class="btn-row">
-                            <button id="loginSubmitBtn" type="submit" class="btn btn-primary" style="flex:1;">Sign In to Live System</button>
+                            <button id="loginSubmitBtn" type="submit" class="btn btn-primary" style="flex:1;">Admin Sign In</button>
                             <button id="loginConfigBtn" type="button" class="btn btn-secondary">Backend URL</button>
                         </div>
                     </form>
@@ -239,28 +238,16 @@
 
                         <div class="card">
                             <div class="card-header">
-                                <h2>ESP32 &amp; Optional Bridge Status</h2>
+                                <h2>Physical ESP32 Connection</h2>
                                 <span id="overviewLedLabel" class="badge badge-muted">DISCONNECTED</span>
                             </div>
-                            <div class="mini-esp-preview">
-                                <div class="led-indicator">
-                                    <span id="overviewGreenLed" class="led led-green"></span>
-                                    <span>GPIO 18 &middot; Green LED (SAFE)</span>
-                                </div>
-                                <div class="led-indicator">
-                                    <span id="overviewRedLed" class="led led-red"></span>
-                                    <span>GPIO 19 &middot; Red LED (ALERT)</span>
-                                </div>
-                                <div class="led-indicator">
-                                    <span id="overviewBuzzerLed" class="led led-red"></span>
-                                    <span id="overviewBuzzerText">GPIO 23 &middot; Active Buzzer (OFF on SAFE, ON on ALERT)</span>
-                                </div>
-                                <div class="led-indicator">
-                                    <span class="badge badge-cyan">OLED 0x3C</span>
-                                    <span>GPIO 21/22 &middot; SSD1306 Status Screen</span>
-                                </div>
-                                <div id="overviewEspConnNote" class="mini-note">Cloud dashboard &amp; MySQL run independently 24/7. Physical ESP32 LEDs activate when the authorized laptop bridge is online.</div>
+                            <div class="telemetry-grid">
+                                <div><span class="mini-label">CONNECTION</span><div id="overviewEspConnState" class="mini-value">DISCONNECTED</div></div>
+                                <div><span class="mini-label">ESP32 IP</span><div id="overviewEspIp" class="mini-value">Not Connected</div></div>
+                                <div><span class="mini-label">TCP PORT</span><div id="overviewEspPort" class="mini-value">5000</div></div>
+                                <div><span class="mini-label">LAST HARDWARE ACK</span><div id="overviewEspAck" class="mini-value">None</div></div>
                             </div>
+                            <div id="overviewEspConnNote" class="mini-note" style="margin-top:10px;">Waiting for physical ESP32 connection on TCP port 5000.</div>
                         </div>
                     </div>
 
@@ -693,7 +680,7 @@
                         <div class="card-header wrap">
                             <div>
                                 <h2>Wi-Fi Device Registry &amp; Access Control</h2>
-                                <p class="muted-text">All changes persist directly in MySQL and synchronize with ESP32 when the authorized bridge is online.</p>
+                                <p class="muted-text">All changes persist directly in MySQL and synchronize with the connected physical ESP32.</p>
                             </div>
                             <div class="toolbar">
                                 <span id="devAuthSummaryBadge" class="badge badge-green">AUTHORIZED: 0</span>
@@ -739,7 +726,7 @@
                             <div id="netIface" class="kpi-value sm">-</div>
                         </div>
                         <div class="kpi-card accent-blue">
-                            <div class="kpi-label">LOCAL HOST IP</div>
+                            <div class="kpi-label">HOST IP</div>
                             <div id="netLocalIp" class="kpi-value sm">-</div>
                         </div>
                         <div class="kpi-card accent-green">
@@ -756,18 +743,18 @@
                         <div class="card-header wrap">
                             <div>
                                 <h2>Live Nmap Network Discovery vs. MySQL Registry</h2>
-                                <p id="netScanMessage" class="muted-text">Checking Laptop Bridge Agent status...</p>
+                                <p id="netScanMessage" class="muted-text">Checking hotspot scanner status...</p>
                             </div>
                             <div class="btn-row">
                                 <span id="netAutoScanBadge" class="badge badge-green">AUTO-SCAN: 30s</span>
-                                <span id="netBridgeBadge" class="badge badge-muted">BRIDGE: CHECKING</span>
+                                <span id="netBridgeBadge" class="badge badge-muted">SCANNER: READY</span>
                                 <button id="toggleAutoScanBtn" class="btn btn-secondary">Auto-Scan (30s)</button>
                                 <button id="runNetworkScanBtn" class="btn btn-primary">Run Live Network Scan</button>
                             </div>
                         </div>
                         <div class="info-callout">
                             <strong>Automatic 30-Second Hotspot Protection:</strong>
-                            Every 30 seconds, the Java 21 backend scans the active hotspot subnet (Nmap + Linux ARP/neighbor table). Any newly connected unregistered device automatically creates a MySQL security alert and activates the ESP32 Red LED + Active Buzzer (GPIO 23). Resolving open alerts immediately sends <code>SAFE</code> to silence the buzzer.
+                            Every 30 seconds, the backend scans the active hotspot subnet (Nmap + ARP). Any newly connected unregistered device automatically creates a MySQL security alert and triggers the physical ESP32 alert. Clicking <strong>Authorize</strong> or resolving open alerts immediately sends <code>SAFE</code>.
                         </div>
                         <div class="table-wrap">
                             <table class="data-table">
@@ -854,7 +841,7 @@
                         <div class="card-header wrap">
                             <div>
                                 <h2>Server Security &amp; TCP Connection Logs (<code>server_security_logs</code>)</h2>
-                                <p class="muted-text">Real connection audit history stored in MySQL alongside live Docker API runtime metrics.</p>
+                                <p class="muted-text">Real connection audit history stored in MySQL alongside live API runtime metrics.</p>
                             </div>
                             <span id="srvTcpBadge" class="badge badge-muted">TCP 5000: CHECKING</span>
                         </div>
@@ -876,8 +863,8 @@
 
                     <div class="card">
                         <div class="card-header">
-                            <h2>Java Backend Runtime &amp; Deployment Metadata</h2>
-                            <span class="badge badge-cyan">Java 21 &middot; Docker</span>
+                            <h2>Server Runtime Metadata</h2>
+                            <span class="badge badge-cyan">Java 21</span>
                         </div>
                         <div id="runtimeInfoGrid" class="info-kv-grid"></div>
                     </div>
@@ -888,86 +875,36 @@
                     <div class="split-grid">
                         <div class="card">
                             <div class="card-header wrap">
-                                <h2>ESP32-WROOM-32 Hardware Monitor &amp; Controls</h2>
+                                <h2>Physical ESP32 Connection &amp; Controls</h2>
                                 <div class="btn-row">
-                                    <span id="espBridgeBadge" class="badge badge-muted">BRIDGE: CHECKING</span>
-                                    <span id="espConnBadge" class="badge badge-danger">DISCONNECTED</span>
-                                </div>
-                            </div>
-
-                            <div class="esp-hardware-panel">
-                                <div class="oled-screen" aria-label="SSD1306 OLED Display State">
-                                    <div class="oled-line oled-title">WIFINEXUS</div>
-                                    <div id="oledWifiLine" class="oled-line">ESP32: DISCONNECTED</div>
-                                    <div id="oledServerLine" class="oled-line">SERVER: CHECKING</div>
-                                    <div id="oledStatusLine" class="oled-line oled-status">STATUS: OFFLINE</div>
-                                </div>
-                                <div class="led-column">
-                                    <div class="led-box">
-                                        <span id="espGreenLed" class="led led-green"></span>
-                                        <div>
-                                            <strong>GREEN LED (GPIO 18)</strong>
-                                            <div id="espGreenState" class="muted-text">Disconnected (hardware state unverified)</div>
-                                        </div>
-                                    </div>
-                                    <div class="led-box">
-                                        <span id="espRedLed" class="led led-red"></span>
-                                        <div>
-                                            <strong>RED LED (GPIO 19)</strong>
-                                            <div id="espRedState" class="muted-text">Disconnected (hardware state unverified)</div>
-                                        </div>
-                                    </div>
-                                    <div class="led-box">
-                                        <span id="espBuzzerLed" class="led led-red"></span>
-                                        <div>
-                                            <strong>ACTIVE BUZZER (GPIO 23)</strong>
-                                            <div id="espBuzzerState" class="muted-text">Disconnected (hardware state unverified)</div>
-                                        </div>
-                                    </div>
+                                    <span id="espConnBadge" class="badge badge-danger">ESP32: DISCONNECTED</span>
                                 </div>
                             </div>
 
                             <div class="telemetry-grid">
+                                <div><span class="mini-label">PHYSICAL CONNECTION</span><div id="espPhysicalStateVal" class="mini-value">DISCONNECTED</div></div>
                                 <div><span class="mini-label">TCP SERVER PORT</span><div id="espPortVal" class="mini-value">5000</div></div>
                                 <div><span class="mini-label">CONNECTED ESP32 IP</span><div id="espIpVal" class="mini-value">Not Connected</div></div>
                                 <div><span class="mini-label">LAST HEARTBEAT</span><div id="espHbVal" class="mini-value">Never</div></div>
                                 <div><span class="mini-label">LAST COMMAND SENT</span><div id="espCmdVal" class="mini-value">None</div></div>
                                 <div><span class="mini-label">EXECUTION STATUS</span><div id="espExecStatusVal" class="mini-value">IDLE</div></div>
-                                <div><span class="mini-label">LAST ESP32 ACK</span><div id="espAckVal" class="mini-value">None</div></div>
+                                <div><span class="mini-label">LAST HARDWARE ACK</span><div id="espAckVal" class="mini-value">None</div></div>
                             </div>
 
                             <div class="btn-row">
-                                <button id="espCmdSafeBtn" class="btn btn-success btn-sm" data-esp-cmd="SAFE">Send SAFE (Green LED)</button>
-                                <button id="espCmdAlertBtn" class="btn btn-danger btn-sm" data-esp-cmd="ALERT">Send ALERT (Red LED)</button>
-                                <button id="espCmdPingBtn" class="btn btn-secondary btn-sm" data-esp-cmd="PING">Send Heartbeat PING</button>
+                                <button id="espCmdSafeBtn" class="btn btn-success btn-sm" data-esp-cmd="SAFE">Send SAFE</button>
+                                <button id="espCmdAlertBtn" class="btn btn-danger btn-sm" data-esp-cmd="ALERT">Send ALERT</button>
+                                <button id="espCmdPingBtn" class="btn btn-secondary btn-sm" data-esp-cmd="PING">Send PING</button>
                                 <button id="espCmdStatusBtn" class="btn btn-outline btn-sm" data-esp-cmd="STATUS">Query STATUS</button>
                             </div>
                             <p id="espCmdFeedback" class="muted-text" style="font-size:0.78rem;"></p>
-                            <div class="info-callout" style="font-size:0.78rem;">
-                                <strong>Authenticated Relay Only:</strong> All ESP32 commands travel through your authenticated Java 21 backend &amp; authorized Laptop Bridge (<code>X-WIFINEXUS-BRIDGE-TOKEN</code>) to TCP port <code>5000</code>, never directly from the browser.
-                            </div>
                         </div>
 
                         <div class="card">
                             <div class="card-header">
-                                <h2>Inspected Hardware Wiring &amp; Live TCP Log</h2>
-                                <span class="badge badge-cyan">ESP-IDF 6.1.1</span>
+                                <h2>Physical ESP32 Live TCP Log</h2>
+                                <span class="badge badge-cyan">TCP :5000</span>
                             </div>
-                            <div class="table-wrap">
-                                <table class="data-table compact">
-                                    <thead>
-                                        <tr><th>Component</th><th>ESP32 Pin</th><th>Behavior</th></tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr><td>Green Status LED</td><td><code>GPIO 18</code></td><td>ON on <code>SAFE</code>, OFF on <code>ALERT</code></td></tr>
-                                        <tr><td>Red Alert LED</td><td><code>GPIO 19</code></td><td>ON on <code>ALERT</code>, OFF on <code>SAFE</code></td></tr>
-                                        <tr><td>SSD1306 OLED SDA</td><td><code>GPIO 21</code></td><td>I2C Data (address <code>0x3C</code>)</td></tr>
-                                        <tr><td>SSD1306 OLED SCL</td><td><code>GPIO 22</code></td><td>I2C Clock (128&times;64 status screen)</td></tr>
-                                        <tr><td>Active Buzzer</td><td><code>GPIO 23</code></td><td>ON on <code>ALERT</code>, OFF (silenced) on <code>SAFE</code> / alert resolved</td></tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                            <h3 class="sub-heading">Live ESP32 TCP Protocol Log</h3>
                             <pre id="espEventsLog" class="code-console"></pre>
                         </div>
                     </div>
@@ -1022,10 +959,10 @@
 
                     <div class="card">
                         <div class="card-header">
-                            <h2>Live MySQL Schema &amp; Table Diagnostics (All 14 Tables)</h2>
+                            <h2>Live MySQL Schema &amp; Table Diagnostics (15 Tables)</h2>
                             <span class="badge badge-cyan">Pooled JDBC + PreparedStatement</span>
                         </div>
-                        <p class="muted-text">Database credentials remain strictly inside Render environment variables or local <code>config.properties</code> (never exposed to browsers or committed to GitHub).</p>
+                        <p class="muted-text">Database credentials are configured securely on the server and are never exposed to the browser.</p>
                         <div class="table-wrap">
                             <table class="data-table">
                                 <thead>
@@ -1190,19 +1127,19 @@
     <div id="connectModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
         <div class="modal-card">
             <div class="card-header">
-                <h2 id="connectModalTitle">WIFINEXUS Java Backend URL</h2>
+                <h2 id="connectModalTitle">WIFINEXUS Server URL</h2>
                 <button class="icon-btn" data-close-modal="connectModal">&times;</button>
             </div>
             <p class="muted-text">
-                Enter your Local Docker Java backend URL (<code>http://127.0.0.1:8085</code>) or a private HTTPS tunnel URL (e.g. Tailscale/Cloudflare Tunnel) if accessing remotely. Do not enter a GitHub Pages URL or expose local MySQL port 3306 publicly.
+                Enter the WIFINEXUS backend server URL (<code>http://127.0.0.1:8085</code>) or a private HTTPS URL.
             </p>
             <div class="form-group">
-                <label for="backendUrlInput">Local Docker / HTTPS Backend API Base URL</label>
+                <label for="backendUrlInput">Backend API Base URL</label>
                 <input id="backendUrlInput" type="url" class="input-control" placeholder="http://127.0.0.1:8085">
             </div>
             <div id="connectModalFeedback" class="form-feedback"></div>
             <div class="btn-row end">
-                <button id="useDefaultBackendBtn" class="btn btn-secondary">Use Local Docker Default</button>
+                <button id="useDefaultBackendBtn" class="btn btn-secondary">Reset Default URL</button>
                 <button id="testConnectBtn" class="btn btn-primary">Save &amp; Test Connection</button>
             </div>
         </div>
@@ -1348,6 +1285,6 @@
 
     <div id="toast" class="toast hidden" role="alert"></div>
 
-    <script src="./app.js?v=15"></script>
+    <script src="./app.js?v=16"></script>
 </body>
 </html>
