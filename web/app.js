@@ -843,18 +843,24 @@
 
     async function handleEsp32Command(command) {
         const fb = $("espCmdFeedback");
-        if (fb) fb.textContent = `Sending ${command} through authenticated Java backend to ESP32...`;
+        if (fb) fb.textContent = `Sending ${command} through authenticated Java backend and awaiting ESP32 hardware ACK...`;
         try {
             const res = await apiFetch("/api/esp32/command", {
                 method: "POST",
                 body: JSON.stringify({ command })
             }, 15000);
-            if (fb) fb.textContent = `Confirmed: Sent ${res.command} to ESP32 (${res.esp32Ip || "hardware"}).`;
-            showToast(`ESP32 command confirmed: ${res.command}`);
+            if (res.acknowledged) {
+                if (fb) fb.textContent = `Hardware CONFIRMED (${res.ackMessage || "ACK"} in ${res.latencyMs ?? 0}ms): ${res.command} executed on ESP32 (${res.esp32Ip || "hardware"}).`;
+                showToast(`ESP32 confirmed ${res.command} (${res.ackMessage || "ACK"})`);
+            } else {
+                if (fb) fb.textContent = `Sent ${res.command} (Status: ${res.deliveryStatus || "SENT"}) — ${res.ackMessage || "No ACK expected"}.`;
+                showToast(`ESP32 ${res.command}: ${res.deliveryStatus || "SENT"}`);
+            }
             await syncAllLiveData();
         } catch (err) {
-            if (fb) fb.textContent = `Command rejected: ${err.message}`;
-            showToast(`ESP32 command failed: ${err.message}`);
+            if (fb) fb.textContent = `Hardware execution NOT confirmed: ${err.message}`;
+            showToast(`ESP32 command failed/unacknowledged: ${err.message}`);
+            await syncAllLiveData();
         }
     }
 
@@ -1208,20 +1214,28 @@
         $("kpiConnSub").textContent = `${o.serverConnections ?? 0} TCP server connection logs`;
 
         const espConnected = Boolean(o.esp32Connected);
-        const lastCmdUpper = String(o.lastCommand || "").trim().toUpperCase();
-        const hwSafe = lastCmdUpper.startsWith("ALERT")
-            ? false
-            : (lastCmdUpper.startsWith("SAFE") ? true : Boolean(o.globalSafe));
+        // Never show ALERT/buzzer active before ESP32 acknowledges it
+        const confirmedAlert = o.confirmedAlertActive === true;
+        const confirmedSafe = o.confirmedAlertActive === false;
+        const execStatus = String(o.lastCommandStatus || "IDLE").toUpperCase();
         if (!espConnected) {
             $("kpiEspState").textContent = o.databaseConnected ? "DB OK · ESP OFF" : "DB OFFLINE";
             $("kpiEspState").style.color = o.databaseConnected ? "var(--amber)" : "var(--red)";
             $("kpiEspSub").textContent = o.cloudMode && !o.bridgeConnected
                 ? `MySQL ${o.databaseLatencyMs}ms · Bridge offline`
                 : `MySQL ${o.databaseLatencyMs}ms · ESP32 offline`;
+        } else if (confirmedAlert) {
+            $("kpiEspState").textContent = "ESP32 ALERT (ACK)";
+            $("kpiEspState").style.color = "var(--red)";
+            $("kpiEspSub").textContent = `${o.esp32Ip} · Red LED + Buzzer ON`;
+        } else if (confirmedSafe) {
+            $("kpiEspState").textContent = "ESP32 SAFE (ACK)";
+            $("kpiEspState").style.color = "var(--green)";
+            $("kpiEspSub").textContent = `${o.esp32Ip} · Green LED ON · Buzzer OFF`;
         } else {
-            $("kpiEspState").textContent = hwSafe ? "ESP32 SAFE" : "ESP32 ALERT";
-            $("kpiEspState").style.color = hwSafe ? "var(--green)" : "var(--red)";
-            $("kpiEspSub").textContent = `${o.esp32Ip} · ${hwSafe ? "Green LED ON" : "Red LED ON"}`;
+            $("kpiEspState").textContent = `ESP32 ${execStatus}`;
+            $("kpiEspState").style.color = "var(--amber)";
+            $("kpiEspSub").textContent = `${o.esp32Ip} · Awaiting hardware ACK`;
         }
 
         $("overviewApBadge").textContent = o.apSupportsEnforcement ? o.apMode : "MONITORING ONLY";
@@ -1238,18 +1252,30 @@
             $("overviewEspConnNote").textContent = o.cloudMode && !o.bridgeConnected
                 ? "Cloud dashboard & MySQL run independently 24/7. Start ./start-laptop-bridge.sh to relay physical ESP32 LEDs & Buzzer."
                 : `ESP32 is not connected to TCP port ${o.tcpPort}. Physical LED/Buzzer state is unverified until ESP32 connects.`;
+        } else if (confirmedAlert) {
+            $("overviewLedLabel").textContent = "CONFIRMED ALERT · RED LED & BUZZER ON";
+            $("overviewLedLabel").className = "badge badge-danger";
+            $("overviewGreenLed").classList.remove("on");
+            $("overviewRedLed").classList.add("on");
+            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.add("on");
+            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = "GPIO 23 · Active Buzzer ON (ACK Confirmed)";
+            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last ACK: ${o.lastAckMessage || "ACK:ALERT"} | Last command: ${o.lastCommand || "None"}`;
+        } else if (confirmedSafe) {
+            $("overviewLedLabel").textContent = "CONFIRMED SAFE · GREEN LED ON · BUZZER OFF";
+            $("overviewLedLabel").className = "badge badge-green";
+            $("overviewGreenLed").classList.add("on");
+            $("overviewRedLed").classList.remove("on");
+            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.remove("on");
+            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = "GPIO 23 · Active Buzzer OFF (ACK Confirmed)";
+            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last ACK: ${o.lastAckMessage || "ACK:SAFE"} | Last command: ${o.lastCommand || "None"}`;
         } else {
-            $("overviewLedLabel").textContent = hwSafe ? "SAFE · GREEN LED ON · BUZZER OFF" : "ALERT · RED LED & BUZZER ON";
-            $("overviewLedLabel").className = "badge " + (hwSafe ? "badge-green" : "badge-danger");
-            $("overviewGreenLed").classList.toggle("on", hwSafe);
-            $("overviewRedLed").classList.toggle("on", !hwSafe);
-            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.toggle("on", !hwSafe);
-            if ($("overviewBuzzerText")) {
-                $("overviewBuzzerText").textContent = hwSafe
-                    ? "GPIO 23 · Active Buzzer OFF (Silenced)"
-                    : "GPIO 23 · Active Buzzer ON (Alarm Sounding)";
-            }
-            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Last heartbeat: ${o.lastHeartbeat || "Never"} | Last command: ${o.lastCommand || "None"}`;
+            $("overviewLedLabel").textContent = `UNVERIFIED (${execStatus})`;
+            $("overviewLedLabel").className = "badge badge-amber";
+            $("overviewGreenLed").classList.remove("on");
+            $("overviewRedLed").classList.remove("on");
+            if ($("overviewBuzzerLed")) $("overviewBuzzerLed").classList.remove("on");
+            if ($("overviewBuzzerText")) $("overviewBuzzerText").textContent = `GPIO 23 · Awaiting ESP32 ACK (${execStatus})`;
+            $("overviewEspConnNote").textContent = `ESP32 connected (${o.esp32Ip}) | Status: ${execStatus} | Last command: ${o.lastCommand || "None"}`;
         }
 
         const recent = state.alerts.slice(0, 6);
@@ -1715,10 +1741,10 @@
         const esp = state.esp32;
         if (!esp) return;
         const connected = Boolean(esp.connected);
-        const lastCmdUpper = String(esp.lastCommand || "").trim().toUpperCase();
-        const safe = lastCmdUpper.startsWith("ALERT")
-            ? false
-            : (lastCmdUpper.startsWith("SAFE") ? true : Boolean(esp.globalSafe));
+        // Hardware LED/Buzzer state is shown as active ONLY after real ESP32 ACK confirmation
+        const confirmedAlert = esp.confirmedAlertActive === true;
+        const confirmedSafe = esp.confirmedAlertActive === false;
+        const execStatus = String(esp.lastCommandStatus || "IDLE").toUpperCase();
 
         if (esp.cloudMode) {
             $("espBridgeBadge").textContent = esp.bridgeConnected ? `BRIDGE: CONNECTED (${esp.bridgeHost})` : "BRIDGE: OFFLINE";
@@ -1733,30 +1759,42 @@
 
         $("oledWifiLine").textContent = connected ? "WIFI: CONNECTED" : "ESP32: DISCONNECTED";
         $("oledServerLine").textContent = esp.serverRunning ? `SERVER: ONLINE :${esp.port}` : "SERVER: OFFLINE";
-        $("oledStatusLine").textContent = connected
-            ? (safe ? "STATUS: SAFE" : "STATUS: ALERT")
-            : "STATUS: OFFLINE";
-        $("oledStatusLine").className = "oled-line oled-status" + (!safe || !connected ? " alert" : "");
+        $("oledStatusLine").textContent = !connected
+            ? "STATUS: OFFLINE"
+            : (confirmedAlert ? "STATUS: ALERT (ACK)" : (confirmedSafe ? "STATUS: SAFE (ACK)" : `STATUS: ${execStatus}`));
+        $("oledStatusLine").className = "oled-line oled-status" + (!connected || confirmedAlert ? " alert" : "");
 
-        $("espGreenLed").classList.toggle("on", connected && safe);
-        $("espRedLed").classList.toggle("on", connected && !safe);
-        if ($("espBuzzerLed")) $("espBuzzerLed").classList.toggle("on", connected && !safe);
-        $("espGreenState").textContent = connected
-            ? (safe ? "ON – Network Safe" : "OFF – Alert Active")
-            : "Disconnected (hardware state unverified)";
-        $("espRedState").textContent = connected
-            ? (safe ? "OFF – No Active Alert" : "ON – Unauthorized Device / Open Alert")
-            : "Disconnected (hardware state unverified)";
+        $("espGreenLed").classList.toggle("on", connected && confirmedSafe);
+        $("espRedLed").classList.toggle("on", connected && confirmedAlert);
+        if ($("espBuzzerLed")) $("espBuzzerLed").classList.toggle("on", connected && confirmedAlert);
+        $("espGreenState").textContent = !connected
+            ? "Disconnected (hardware state unverified)"
+            : (confirmedSafe ? "ON – Confirmed by ESP32 ACK:SAFE" : (confirmedAlert ? "OFF – Alert Confirmed Active" : `Unverified (${execStatus})`));
+        $("espRedState").textContent = !connected
+            ? "Disconnected (hardware state unverified)"
+            : (confirmedAlert ? "ON – Confirmed by ESP32 ACK:ALERT" : (confirmedSafe ? "OFF – Confirmed SAFE" : `Unverified (${execStatus})`));
         if ($("espBuzzerState")) {
-            $("espBuzzerState").textContent = connected
-                ? (safe ? "OFF – Silenced (SAFE)" : "ON – Alarm Sounding (Resolve alerts or send SAFE to silence)")
-                : "Disconnected (hardware state unverified)";
+            $("espBuzzerState").textContent = !connected
+                ? "Disconnected (hardware state unverified)"
+                : (confirmedAlert
+                    ? "ON – Confirmed Active via BC547 (Resolve alerts to silence)"
+                    : (confirmedSafe ? "OFF – Confirmed Silenced (ACK:SAFE)" : `Unverified (${execStatus})`));
         }
 
         $("espPortVal").textContent = String(esp.port || 5000);
         $("espIpVal").textContent = esp.esp32Ip || "Not Connected";
         $("espHbVal").textContent = esp.lastHeartbeat || "Never";
         $("espCmdVal").textContent = esp.lastCommand || "None";
+        if ($("espExecStatusVal")) {
+            $("espExecStatusVal").textContent = execStatus;
+            $("espExecStatusVal").style.color = execStatus === "ACKNOWLEDGED" ? "var(--green)"
+                : (execStatus === "TIMEOUT" || execStatus === "FAILED" || execStatus === "DISCONNECTED" ? "var(--red)" : "var(--amber)");
+        }
+        if ($("espAckVal")) {
+            $("espAckVal").textContent = esp.lastAckMessage && esp.lastAckMessage !== "None"
+                ? `${esp.lastAckMessage} (${esp.lastAckTime || "-"})`
+                : "No ACK yet";
+        }
 
         ["espCmdSafeBtn", "espCmdAlertBtn", "espCmdPingBtn", "espCmdStatusBtn"].forEach((id) => {
             const el = $(id);
@@ -1766,6 +1804,28 @@
         $("espEventsLog").textContent = (esp.events && esp.events.length)
             ? esp.events.join("\n")
             : "No ESP32 TCP events recorded.";
+
+        const histEl = $("espCommandHistoryBody");
+        if (histEl) {
+            histEl.innerHTML = (esp.commandHistory || []).map((c) => {
+                const st = String(c.deliveryStatus || "");
+                const cls = st === "ACKNOWLEDGED" ? "badge-green"
+                    : (st === "PENDING_ACK" || st === "SENT" ? "badge-amber" : "badge-danger");
+                const gpioSummary = `R:${c.redLedState || "?"} / G:${c.greenLedState || "?"} / B:${c.buzzerState || "?"}`;
+                return `
+                    <tr>
+                        <td>#${esc(c.commandId)}</td>
+                        <td><strong>${esc(c.command)}</strong></td>
+                        <td>${esc(c.triggerSource)}</td>
+                        <td><span class="badge ${cls}">${esc(st)}</span>${c.errorDetails ? `<div class="muted-text" style="font-size:0.72rem;">${esc(c.errorDetails)}</div>` : ""}</td>
+                        <td><code>${esc(c.ackMessage || "-")}</code></td>
+                        <td><code>${esc(gpioSummary)}</code></td>
+                        <td>${c.latencyMs !== null && c.latencyMs !== undefined ? `${esc(c.latencyMs)} ms` : "-"}</td>
+                        <td>${esc(c.sentAt)}</td>
+                    </tr>
+                `;
+            }).join("") || '<tr><td colspan="8" class="muted-text">No ESP32 command deliveries recorded in MySQL yet.</td></tr>';
+        }
     }
 
     function renderDatabase() {
@@ -1791,7 +1851,8 @@
             security_recommendations: ["Evidence-backed Java security recommendations", "FK -> network_risk_history"],
             risk_alert_history: ["Configurable risk threshold escalation alerts (>20/40/60/80%)", "Deduplicated escalations"],
             hotspot_client_sessions: ["Verified hotspot client session states (LIVE/OFFLINE/HISTORICAL)", "Session lifecycle tracking"],
-            hotspot_connection_events: ["Hotspot connect/disconnect/reconnect & unauthorized audit events", "Immutable event stream"]
+            hotspot_connection_events: ["Hotspot connect/disconnect/reconnect & unauthorized audit events", "Immutable event stream"],
+            esp32_command_logs: ["ESP32 hardware command delivery, ACK, GPIO LED/buzzer state & failures", "Real-time ACK audit"]
         };
 
         const tables = db.tables || {};

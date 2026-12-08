@@ -31,8 +31,6 @@ public class SecurityAlertManager {
 
             int rows = statement.executeUpdate();
             if (rows > 0) {
-                // Any newly generated security alert re-arms the ESP32 hardware alarm/buzzer
-                com.wifinexus.access.AccessControlService.clearAlarmSilencedFlag();
                 AppLogger.security("ALERTS", "Alert created [" + alertType + "] for " + deviceIP + ": " + description);
                 return true;
             }
@@ -116,8 +114,8 @@ public class SecurityAlertManager {
                         }
                         com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(resolvedIp);
                     }
-                    com.wifinexus.access.AccessControlService.silenceEsp32BuzzerOnResolve(
-                            "Alert #" + alertId + (resolvedIp != null ? " (" + resolvedIp + ")" : ""));
+                    com.wifinexus.access.AccessControlService.evaluateAndSyncEsp32State(
+                            "Resolved alert #" + alertId + (resolvedIp != null ? " (" + resolvedIp + ")" : ""));
                     AppLogger.security("ALERTS", "Alert #" + alertId + " marked Resolved by " + actor);
                 }
                 return updated;
@@ -150,7 +148,7 @@ public class SecurityAlertManager {
                 for (String ip : resolvedIps) {
                     com.wifinexus.network.NetworkDeviceScanner.acknowledgeResolvedIp(ip);
                 }
-                com.wifinexus.access.AccessControlService.silenceEsp32BuzzerOnResolve(
+                com.wifinexus.access.AccessControlService.evaluateAndSyncEsp32State(
                         "Resolved all (" + count + ") open alert(s)");
                 if (count > 0) {
                     AppLogger.security("ALERTS", "Resolved " + count + " open security alert(s) by " + actor);

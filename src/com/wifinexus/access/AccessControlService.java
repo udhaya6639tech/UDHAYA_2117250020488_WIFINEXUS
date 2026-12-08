@@ -52,33 +52,6 @@ public final class AccessControlService {
     private static final Pattern ARP_MAC_PATTERN = Pattern.compile("lladdr\\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})");
     private static final DeviceDAO deviceDAO = new DeviceDAO();
     private static volatile NetworkAccessController activeController;
-    // Set true when an administrator resolves an alert so the ESP32 GPIO 23 buzzer
-    // immediately silences to SAFE and stays quiet until a NEW alert is generated.
-    private static volatile boolean alarmSilencedByResolve = false;
-
-    public static void clearAlarmSilencedFlag() {
-        alarmSilencedByResolve = false;
-    }
-
-    public static boolean isAlarmSilencedByResolve() {
-        return alarmSilencedByResolve;
-    }
-
-    /**
-     * Immediately silences the ESP32 GPIO 23 buzzer (sends SAFE) when an administrator
-     * resolves an unauthorized device alert, and prevents subsequent stale-alert syncs
-     * from re-activating the buzzer until a genuinely new alert is raised.
-     */
-    public static void silenceEsp32BuzzerOnResolve(String reason) {
-        alarmSilencedByResolve = true;
-        if (WifinexusTcpServer.isEsp32Connected()) {
-            WifinexusTcpServer.sendCommandToESP32("SAFE");
-            AppLogger.security("ESP32-SYNC", "Buzzer silenced -> SAFE sent to ESP32 [trigger: " + reason + "]");
-        }
-        if (AppConfig.isCloudMode() && com.wifinexus.network.BridgeRelayState.isBridgeOnline()) {
-            com.wifinexus.network.BridgeRelayState.enqueueAsync("ESP32_COMMAND", "SAFE");
-        }
-    }
 
     private AccessControlService() {
     }
@@ -376,18 +349,15 @@ public final class AccessControlService {
         try {
             int unresolved = SecurityAlertManager.getUnresolvedAlertCount();
             int unauthorized = deviceDAO.countUnauthorizedDevices();
-            // Active hardware alarm (ESP32 Red LED + GPIO 23 Buzzer) silences to SAFE when
-            // all open alerts are resolved OR immediately after an admin resolves an alert
-            // (staying silenced until a brand-new unauthorized/security alert is generated).
-            boolean safe = (unresolved == 0) || alarmSilencedByResolve;
+            // Active ESP32 hardware state is strictly driven by MySQL unresolved security alerts:
+            // - Any active unresolved alert (unresolved > 0) -> ALERT (Red LED GPIO 19 + Buzzer GPIO 23 ON)
+            // - All active alerts resolved (unresolved == 0) -> SAFE (Green LED GPIO 18 ON, Red LED & Buzzer OFF)
+            boolean safe = (unresolved == 0);
             String summary;
             if (unresolved == 0 && unauthorized == 0) {
                 summary = "NETWORK SAFE (0 open alerts, 0 unauthorized devices)";
             } else if (unresolved == 0) {
                 summary = String.format("ALERTS RESOLVED (0 open alerts, %d unauthorized device(s) on watch)", unauthorized);
-            } else if (alarmSilencedByResolve) {
-                summary = String.format("ALARM SILENCED BY ADMIN (%d older alert(s), %d unauthorized device(s))",
-                        unresolved, unauthorized);
             } else {
                 summary = String.format("SECURITY ALERT (%d open alert(s), %d unauthorized device(s))", unresolved, unauthorized);
             }
@@ -406,11 +376,19 @@ public final class AccessControlService {
      */
     public static GlobalSecurityState evaluateAndSyncEsp32State(String triggerReason) {
         GlobalSecurityState state = getGlobalSecurityState();
+        String cmd = state.safe ? "SAFE" : "ALERT";
+        String source = "AUTO:" + (triggerReason != null ? triggerReason : "STATE_SYNC");
         if (WifinexusTcpServer.isEsp32Connected()) {
-            String cmd = state.safe ? "SAFE" : "ALERT";
-            WifinexusTcpServer.sendCommandToESP32(cmd);
-            AppLogger.security("ESP32-SYNC",
-                    "Global state -> " + cmd + " (" + state.summary + ") [trigger: " + triggerReason + "]");
+            WifinexusTcpServer.CommandExecutionResult res = WifinexusTcpServer.sendCommandWithAck(cmd, source);
+            if (!res.deduplicated) {
+                AppLogger.security("ESP32-SYNC",
+                        "Global state -> " + cmd + " [status=" + res.deliveryStatus
+                                + (res.ackMessage != null ? ", ack=" + res.ackMessage : "")
+                                + ", " + state.summary + "] [trigger: " + triggerReason + "]");
+            }
+        }
+        if (AppConfig.isCloudMode() && com.wifinexus.network.BridgeRelayState.isBridgeOnline()) {
+            com.wifinexus.network.BridgeRelayState.enqueueAsync("ESP32_COMMAND", cmd);
         }
         return state;
     }

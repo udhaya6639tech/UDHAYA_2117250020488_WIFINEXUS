@@ -388,6 +388,16 @@ public class NetworkDeviceScanner {
         String timestamp = LocalDateTime.now().format(TIME_FMT);
 
         try {
+            if (context.effectiveScanSubnet == null
+                    || context.effectiveScanSubnet.startsWith("127.")
+                    || "unknown".equalsIgnoreCase(context.interfaceName)) {
+                String msg = "No active Wi-Fi/LAN interface detected (skipping loopback scan).";
+                AppLogger.warn("SCANNER", msg);
+                ScanResult fail = new ScanResult(false, msg, context, Collections.emptyList(), 0, 0, 0, 0, timestamp);
+                lastScanResult = fail;
+                return fail;
+            }
+
             if (!VALID_SUBNET_PATTERN.matcher(context.effectiveScanSubnet).matches()) {
                 String msg = "Invalid scan subnet: " + context.effectiveScanSubnet;
                 AppLogger.warn("SCANNER", msg);
@@ -523,6 +533,9 @@ public class NetworkDeviceScanner {
 
             for (Map.Entry<String, String[]> entry : rawHosts.entrySet()) {
                 String ip = entry.getKey();
+                if (ip == null || ip.startsWith("127.")) {
+                    continue;
+                }
                 String hostname = entry.getValue()[0];
                 String mac = entry.getValue()[1];
 
@@ -602,10 +615,19 @@ public class NetworkDeviceScanner {
                 ));
             }
 
-            // Sync ESP32 hardware immediately when a new unauthorized/unregistered alert is raised;
-            // avoid re-sending ALERT on routine 30s scans after an administrator has resolved alerts.
-            if (anyNewAlertGenerated) {
-                AccessControlService.evaluateAndSyncEsp32State("Network scan detected new unauthorized/unregistered device");
+            // Sync ESP32 hardware immediately when:
+            // 1) A new unauthorized/unregistered alert was generated, OR
+            // 2) An active unauthorized/unregistered host is present AND ESP32 is not yet confirmed in ALERT state
+            //    (handles reconnect/cross-process alert creation; WifinexusTcpServer deduplicates once ACK:ALERT is received).
+            if (anyNewAlertGenerated
+                    || ((unauthorizedCount > 0 || blockedCount > 0)
+                        && WifinexusTcpServer.isEsp32Connected()
+                        && !Boolean.TRUE.equals(WifinexusTcpServer.getConfirmedAlertActive()))) {
+                AccessControlService.evaluateAndSyncEsp32State(
+                        anyNewAlertGenerated
+                                ? "Network scan detected new unauthorized/unregistered device"
+                                : "Network scan active unauthorized device sync"
+                );
             }
 
             long elapsed = System.currentTimeMillis() - startMs;

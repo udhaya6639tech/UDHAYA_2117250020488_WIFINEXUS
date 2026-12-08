@@ -360,6 +360,8 @@ public class DatabaseConnection {
             com.wifinexus.intelligence.NetworkSecurityHistory.ensureIntelligenceTablesReady(con);
             // Create non-destructive Hotspot Connected Device Monitoring tables
             com.wifinexus.hotspot.DeviceConnectionHistoryDAO.ensureHotspotTablesReady(con);
+            // Create non-destructive ESP32 hardware command delivery & acknowledgement log table
+            Esp32CommandDAO.ensureTableReady(con);
 
             schemaInitialized.set(true);
             AppLogger.info("DATABASE", "MySQL schema verified successfully (database: wifinexus).");
@@ -407,7 +409,8 @@ public class DatabaseConnection {
                 "security_recommendations",
                 "risk_alert_history",
                 "hotspot_client_sessions",
-                "hotspot_connection_events"
+                "hotspot_connection_events",
+                "esp32_command_logs"
         };
         try (Connection con = getConnection()) {
             for (String table : tables) {

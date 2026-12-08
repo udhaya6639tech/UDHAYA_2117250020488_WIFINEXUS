@@ -932,6 +932,8 @@
                                 <div><span class="mini-label">CONNECTED ESP32 IP</span><div id="espIpVal" class="mini-value">Not Connected</div></div>
                                 <div><span class="mini-label">LAST HEARTBEAT</span><div id="espHbVal" class="mini-value">Never</div></div>
                                 <div><span class="mini-label">LAST COMMAND SENT</span><div id="espCmdVal" class="mini-value">None</div></div>
+                                <div><span class="mini-label">EXECUTION STATUS</span><div id="espExecStatusVal" class="mini-value">IDLE</div></div>
+                                <div><span class="mini-label">LAST ESP32 ACK</span><div id="espAckVal" class="mini-value">None</div></div>
                             </div>
 
                             <div class="btn-row">
@@ -967,6 +969,32 @@
                             </div>
                             <h3 class="sub-heading">Live ESP32 TCP Protocol Log</h3>
                             <pre id="espEventsLog" class="code-console"></pre>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header wrap">
+                            <div>
+                                <h2>ESP32 Command Delivery &amp; Hardware ACK Audit (<code>esp32_command_logs</code>)</h2>
+                                <p class="muted-text">Persisted in MySQL: command transmission, ESP32 ACK confirmation, GPIO LED/buzzer state, latency, and failures.</p>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table compact">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Command</th>
+                                        <th>Trigger Source</th>
+                                        <th>Delivery Status</th>
+                                        <th>ESP32 ACK</th>
+                                        <th>GPIO 19 / 18 / 23</th>
+                                        <th>Latency</th>
+                                        <th>Sent At</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="espCommandHistoryBody"></tbody>
+                            </table>
                         </div>
                     </div>
                 </section>
@@ -1320,6 +1348,6 @@
 
     <div id="toast" class="toast hidden" role="alert"></div>
 
-    <script src="./app.js?v=9"></script>
+    <script src="./app.js?v=10"></script>
 </body>
 </html>

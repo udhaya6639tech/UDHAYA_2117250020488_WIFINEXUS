@@ -236,10 +236,19 @@ public final class WifinexusBridgeAgent {
         if (!connected) {
             message = "ESP32 hardware is DISCONNECTED from laptop TCP port " + WifinexusTcpServer.getPort() + ". Command was NOT sent.";
         } else {
-            sent = WifinexusTcpServer.sendCommandToESP32(command);
-            message = sent
-                    ? "Transmitted " + command + " to physical ESP32 (" + detail + ")"
-                    : "Failed transmitting " + command + " over TCP socket.";
+            WifinexusTcpServer.CommandExecutionResult res =
+                    WifinexusTcpServer.sendCommandWithAck(command, "CLOUD_BRIDGE:" + cmdId);
+            boolean requiresAck = !"PING".equalsIgnoreCase(command);
+            sent = requiresAck ? res.acknowledged : res.sent;
+            if (res.acknowledged) {
+                message = "Hardware CONFIRMED " + command + " (" + res.ackMessage + " in " + res.latencyMs + "ms) on ESP32 (" + detail + ")";
+            } else if (!requiresAck && res.sent) {
+                message = "Transmitted " + command + " to physical ESP32 (" + detail + ")";
+            } else {
+                message = res.errorDetails != null
+                        ? res.errorDetails
+                        : ("ESP32 did not acknowledge " + command + " (status=" + res.deliveryStatus + ")");
+            }
         }
 
         String body = "{"

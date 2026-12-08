@@ -645,7 +645,12 @@ public final class WifinexusWebApiServer {
                     + "\"esp32Connected\":" + espConnected + ","
                     + "\"esp32Ip\":" + q(espIp) + ","
                     + "\"lastHeartbeat\":" + q(lastHb) + ","
-                    + "\"lastCommand\":" + q(lastCmd)
+                    + "\"lastCommand\":" + q(lastCmd) + ","
+                    + "\"lastCommandStatus\":" + q(cloud ? (espConnected ? "RELAY" : "DISCONNECTED") : WifinexusTcpServer.getLastCommandStatus()) + ","
+                    + "\"lastAcknowledgedCommand\":" + q(cloud ? lastCmd : WifinexusTcpServer.getLastAcknowledgedCommand()) + ","
+                    + "\"lastAckMessage\":" + q(cloud ? "" : WifinexusTcpServer.getLastAckMessage()) + ","
+                    + "\"confirmedAlertActive\":" + (cloud ? (!gs.safe && espConnected ? "true" : "false") : (WifinexusTcpServer.getConfirmedAlertActive() == null ? "null" : WifinexusTcpServer.getConfirmedAlertActive().toString())) + ","
+                    + "\"confirmedBuzzerActive\":" + (cloud ? (!gs.safe && espConnected ? "true" : "false") : (WifinexusTcpServer.getConfirmedBuzzerActive() == null ? "null" : WifinexusTcpServer.getConfirmedBuzzerActive().toString()))
                     + "}";
             sendJson(ex, 200, json);
         } catch (Exception e) {
@@ -1152,6 +1157,12 @@ public final class WifinexusWebApiServer {
                     .append("\"esp32Ip\":").append(q(espIp)).append(',')
                     .append("\"lastHeartbeat\":").append(q(lastHb)).append(',')
                     .append("\"lastCommand\":").append(q(lastCmd)).append(',')
+                    .append("\"lastCommandStatus\":").append(q(cloud ? (connected ? "RELAY" : "DISCONNECTED") : WifinexusTcpServer.getLastCommandStatus())).append(',')
+                    .append("\"lastAcknowledgedCommand\":").append(q(cloud ? lastCmd : WifinexusTcpServer.getLastAcknowledgedCommand())).append(',')
+                    .append("\"lastAckTime\":").append(q(cloud ? lastHb : WifinexusTcpServer.getLastAckTime())).append(',')
+                    .append("\"lastAckMessage\":").append(q(cloud ? "" : WifinexusTcpServer.getLastAckMessage())).append(',')
+                    .append("\"confirmedAlertActive\":").append(cloud ? "null" : (WifinexusTcpServer.getConfirmedAlertActive() == null ? "null" : WifinexusTcpServer.getConfirmedAlertActive().toString())).append(',')
+                    .append("\"confirmedBuzzerActive\":").append(cloud ? "null" : (WifinexusTcpServer.getConfirmedBuzzerActive() == null ? "null" : WifinexusTcpServer.getConfirmedBuzzerActive().toString())).append(',')
                     .append("\"lastServerError\":").append(q(cloud ? "" : WifinexusTcpServer.getLastServerError())).append(',')
                     .append("\"globalSafe\":").append(gs.safe).append(',')
                     .append("\"globalSummary\":").append(q(gs.summary)).append(',')
@@ -1160,12 +1171,34 @@ public final class WifinexusWebApiServer {
                     .append("\"greenLedPin\":\"GPIO 18\",")
                     .append("\"redLedPin\":\"GPIO 19\",")
                     .append("\"oledPins\":\"GPIO 21 (SDA) / GPIO 22 (SCL) @ 0x3C\",")
-                    .append("\"hardwareSpec\":\"ESP32-WROOM-32 DevKit V1 (ESP-IDF 6.1.1) | Green LED GPIO 18 | Red LED GPIO 19 | Active Buzzer GPIO 23 | SSD1306 OLED GPIO 21/22\",")
+                    .append("\"hardwareSpec\":\"ESP32-WROOM-32 DevKit V1 (ESP-IDF 6.1.1) | Green LED GPIO 18 | Red LED GPIO 19 | Active Buzzer GPIO 23 (BC547) | SSD1306 OLED GPIO 21/22\",")
                     .append("\"events\":[");
             int start = Math.max(0, events.size() - 40);
             for (int i = start; i < events.size(); i++) {
                 if (i > start) sb.append(',');
                 sb.append(q(events.get(i)));
+            }
+            sb.append("],\"commandHistory\":[");
+            List<com.wifinexus.database.Esp32CommandDAO.Esp32CommandRecord> history =
+                    com.wifinexus.database.Esp32CommandDAO.getRecentCommands(25);
+            for (int i = 0; i < history.size(); i++) {
+                com.wifinexus.database.Esp32CommandDAO.Esp32CommandRecord r = history.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{")
+                        .append("\"commandId\":").append(r.commandId).append(',')
+                        .append("\"esp32Ip\":").append(q(r.esp32Ip)).append(',')
+                        .append("\"command\":").append(q(r.command)).append(',')
+                        .append("\"triggerSource\":").append(q(r.triggerSource)).append(',')
+                        .append("\"deliveryStatus\":").append(q(r.deliveryStatus)).append(',')
+                        .append("\"ackMessage\":").append(q(r.ackMessage)).append(',')
+                        .append("\"redLedState\":").append(q(r.redLedState)).append(',')
+                        .append("\"greenLedState\":").append(q(r.greenLedState)).append(',')
+                        .append("\"buzzerState\":").append(q(r.buzzerState)).append(',')
+                        .append("\"errorDetails\":").append(q(r.errorDetails)).append(',')
+                        .append("\"latencyMs\":").append(r.latencyMs != null ? r.latencyMs.toString() : "null").append(',')
+                        .append("\"sentAt\":").append(q(r.sentAt)).append(',')
+                        .append("\"acknowledgedAt\":").append(q(r.acknowledgedAt))
+                        .append("}");
             }
             sb.append("]}");
             sendJson(ex, 200, sb.toString());
@@ -1235,17 +1268,37 @@ public final class WifinexusWebApiServer {
                 return;
             }
 
-            boolean sent = WifinexusTcpServer.sendCommandToESP32(command);
-            if (!sent) {
-                sendJson(ex, 503, "{\"sent\":false,\"connected\":false,\"error\":\"Failed to transmit command to ESP32 socket.\"}");
+            WifinexusTcpServer.CommandExecutionResult res =
+                    WifinexusTcpServer.sendCommandWithAck(command, "MANUAL_WEB:" + actor);
+            if (!res.sent) {
+                sendJson(ex, 503, "{\"sent\":false,\"acknowledged\":false,\"connected\":false,"
+                        + "\"deliveryStatus\":" + q(res.deliveryStatus) + ","
+                        + "\"error\":" + q(res.errorDetails != null ? res.errorDetails : "Failed to transmit command to ESP32 socket.") + "}");
                 return;
             }
-            AppLogger.security("WEB-ESP32", "Web admin '" + actor + "' sent command " + command + " to ESP32 (" + WifinexusTcpServer.getConnectedEsp32Ip() + ")");
+            boolean requiresAck = !"PING".equals(command);
+            if (requiresAck && !res.acknowledged) {
+                sendJson(ex, 504, "{\"sent\":true,\"acknowledged\":false,\"connected\":true,"
+                        + "\"commandId\":" + res.commandId + ","
+                        + "\"command\":" + q(command) + ","
+                        + "\"deliveryStatus\":" + q(res.deliveryStatus) + ","
+                        + "\"latencyMs\":" + res.latencyMs + ","
+                        + "\"error\":" + q(res.errorDetails != null ? res.errorDetails : "ESP32 did not acknowledge command execution.") + "}");
+                return;
+            }
+            AppLogger.security("WEB-ESP32", "Web admin '" + actor + "' command " + command
+                    + " -> " + res.deliveryStatus + " (" + res.esp32Ip
+                    + (res.ackMessage != null ? ", ack=" + res.ackMessage : "") + ")");
             sendJson(ex, 200, "{"
                     + "\"sent\":true,"
+                    + "\"acknowledged\":" + res.acknowledged + ","
                     + "\"connected\":true,"
+                    + "\"commandId\":" + res.commandId + ","
                     + "\"command\":" + q(command) + ","
-                    + "\"esp32Ip\":" + q(WifinexusTcpServer.getConnectedEsp32Ip()) + ","
+                    + "\"deliveryStatus\":" + q(res.deliveryStatus) + ","
+                    + "\"ackMessage\":" + q(res.ackMessage) + ","
+                    + "\"latencyMs\":" + res.latencyMs + ","
+                    + "\"esp32Ip\":" + q(res.esp32Ip) + ","
                     + "\"lastCommand\":" + q(WifinexusTcpServer.getLastCommandSent())
                     + "}");
         } catch (IllegalArgumentException e) {
