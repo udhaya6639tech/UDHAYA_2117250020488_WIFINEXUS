@@ -699,11 +699,13 @@ public class NetworkDeviceScanner {
     public static synchronized void startAutoScan(int intervalSeconds, String overrideSubnet, Consumer<ScanResult> onComplete) {
         stopAutoScan();
         int safeInterval = Math.max(15, intervalSeconds);
-        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "WIFINEXUS-AUTO-SCANNER");
-            t.setDaemon(true);
-            return t;
-        });
+        if (scheduler == null || scheduler.isShutdown() || scheduler.isTerminated()) {
+            scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "WIFINEXUS-AUTO-SCANNER");
+                t.setDaemon(true);
+                return t;
+            });
+        }
         autoScanFuture = scheduler.scheduleWithFixedDelay(() -> {
             ScanResult res = scanNetworkDetailed(overrideSubnet);
             if (onComplete != null) {
@@ -721,10 +723,6 @@ public class NetworkDeviceScanner {
         if (autoScanFuture != null) {
             autoScanFuture.cancel(true);
             autoScanFuture = null;
-        }
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-            scheduler = null;
             AppLogger.info("SCANNER", "Automatic network scanning stopped.");
         }
     }
