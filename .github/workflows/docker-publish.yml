@@ -43,18 +43,24 @@ jobs:
           load: true
           tags: ${{ steps.meta.outputs.image }}:verify
 
-      - name: Smoke-test Docker container (/api/health)
+      - name: Validate compose.yaml configuration
+        run: |
+          DB_PASSWORD=smoke_pass MYSQL_ROOT_PASSWORD=smoke_root docker compose -f compose.yaml config -q
+          echo "compose.yaml syntax validated cleanly!"
+
+      - name: Smoke-test Docker container (/ and /api/health)
         run: |
           docker run -d --name wifinexus-smoke -p 18085:8085 \
             -e PORT=8085 \
-            -e WIFINEXUS_CLOUD_MODE=true \
+            -e WIFINEXUS_DOCKER_LOCAL=true \
+            -e WIFINEXUS_CLOUD_MODE=false \
             -e WIFINEXUS_WEB_API_ENABLED=true \
             ${{ steps.meta.outputs.image }}:verify
           trap 'docker rm -f wifinexus-smoke >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:18085/api/health; then
+            if curl -fsS http://127.0.0.1:18085/api/health && curl -fsS http://127.0.0.1:18085/ | grep -q "WIFINEXUS"; then
               echo ""
-              echo "Docker container /api/health verified!"
+              echo "Docker container / and /api/health verified!"
               exit 0
             fi
             sleep 1

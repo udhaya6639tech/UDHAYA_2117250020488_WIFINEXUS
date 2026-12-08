@@ -5,7 +5,9 @@ bin
 deliverables
 android-companion
 firmware
-web
+backups
+logs
+docker/mysql/init
 *.log
 *.apk
 *.keystore
