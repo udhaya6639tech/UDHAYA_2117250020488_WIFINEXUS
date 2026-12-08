@@ -1347,11 +1347,12 @@ public final class WifinexusWebApiServer {
                 sendJson(ex, 400, "{\"sent\":false,\"error\":\"Command must be SAFE, ALERT, PING, or STATUS.\"}");
                 return;
             }
+            int manualAlertsResolved = 0;
             if ("SAFE".equals(command)) {
-                AccessControlService.GlobalSecurityState gs = AccessControlService.getGlobalSecurityState();
-                if (!gs.safe) {
+                int nonManualOpen = SecurityAlertManager.getUnresolvedNonManualAlertCount();
+                if (nonManualOpen > 0) {
                     sendJson(ex, 409, "{\"sent\":false,\"connected\":true,\"error\":"
-                            + q("Refused to send SAFE while active unresolved alerts remain (" + gs.unresolvedAlerts + " open). Resolve alerts in Security Alerts first to silence the buzzer.")
+                            + q("Cannot switch to SAFE while " + nonManualOpen + " detected device alert(s) remain open. Click Authorize in Network Monitor or Resolve in Security Alerts first.")
                             + "}");
                     return;
                 }
@@ -1367,6 +1368,9 @@ public final class WifinexusWebApiServer {
                     sendJson(ex, 503, "{\"sent\":false,\"connected\":false,\"error\":\"Physical ESP32 is DISCONNECTED from laptop TCP port 5000. Command was NOT sent.\"}");
                     return;
                 }
+                if ("SAFE".equals(command)) {
+                    manualAlertsResolved = SecurityAlertManager.resolveManualTestAlerts("web:" + actor);
+                }
                 BridgeRelayState.CommandOutcome outcome = BridgeRelayState.dispatchAndAwait("ESP32_COMMAND", command, 10);
                 if (!outcome.success) {
                     sendJson(ex, 503, "{\"sent\":false,\"connected\":false,\"error\":" + q(outcome.message) + "}");
@@ -1376,6 +1380,7 @@ public final class WifinexusWebApiServer {
                         + "\"sent\":true,"
                         + "\"connected\":true,"
                         + "\"viaBridge\":true,"
+                        + "\"manualAlertsResolved\":" + manualAlertsResolved + ","
                         + "\"command\":" + q(command) + ","
                         + "\"esp32Ip\":" + q(outcome.detail) + ","
                         + "\"message\":" + q(outcome.message)
@@ -1392,16 +1397,19 @@ public final class WifinexusWebApiServer {
                 return;
             }
 
-            // Manual ALERT creates a persistent test alert in local MySQL so the alarm stays tracked until resolved
+            // Manual ALERT creates a tracked manual test alert (resolved automatically when admin clicks SAFE)
             if ("ALERT".equals(command)) {
                 String espIpForAlert = WifinexusTcpServer.getConnectedEsp32Ip() != null
                         ? WifinexusTcpServer.getConnectedEsp32Ip()
                         : "ESP32-MANUAL";
-                SecurityAlertManager.generateAlert(
+                SecurityAlertManager.generateAlertIfNotDuplicate(
                         espIpForAlert,
                         "MANUAL TEST ALERT",
-                        "Manual ALERT triggered by administrator '" + actor + "' via ESP32 Controls"
+                        "Manual ALERT triggered by admin '" + actor + "' via ESP32 Controls"
                 );
+            } else if ("SAFE".equals(command)) {
+                // Zero real detected-device alerts are open; resolve any manual test alert and switch ESP32 back to SAFE
+                manualAlertsResolved = SecurityAlertManager.resolveManualTestAlerts("web:" + actor);
             }
 
             // PING performs a real bidirectional hardware probe using ESP32 STATUS telemetry (returns response + latency)
@@ -1431,6 +1439,7 @@ public final class WifinexusWebApiServer {
                     + "\"sent\":true,"
                     + "\"acknowledged\":" + res.acknowledged + ","
                     + "\"connected\":true,"
+                    + "\"manualAlertsResolved\":" + manualAlertsResolved + ","
                     + "\"commandId\":" + res.commandId + ","
                     + "\"command\":" + q(command) + ","
                     + "\"deliveryStatus\":" + q(res.deliveryStatus) + ","
