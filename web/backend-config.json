@@ -1,0 +1,6 @@
+{
+  "apiBaseUrl": "http://127.0.0.1:8085",
+  "deploymentMode": "LOCAL_DOCKER_SERVER",
+  "database": "Local Docker MySQL 8 (Persistent Volume: wifinexus_mysql_data)",
+  "note": "Local Ubuntu Docker backend (Java 21 + MySQL 8) for WIFINEXUS. Zero Render or TiDB Cloud dependencies. For remote HTTPS access, configure a secure reverse proxy or Cloudflare/Tailscale HTTPS tunnel in Backend Settings."
+}
