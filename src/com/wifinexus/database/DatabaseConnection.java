@@ -83,8 +83,42 @@ public class DatabaseConnection {
             closeQuietly(slot.raw);
         }
 
-        Connection raw = DriverManager.getConnection(url, user, password);
-        return wrapPooledConnection(raw, urlKey);
+        try {
+            Connection raw = DriverManager.getConnection(url, user, password);
+            return wrapPooledConnection(raw, urlKey);
+        } catch (SQLException e) {
+            clearPool();
+            throw e;
+        }
+    }
+
+    /**
+     * Waits for local Docker MySQL to finish initializing on container boot and retries
+     * automatically without crashing or falling back to any fake/in-memory storage.
+     */
+    public static boolean waitForDatabaseReady(int maxAttempts, long retryDelayMs) {
+        int attempts = Math.max(1, maxAttempts);
+        long delay = Math.max(500L, retryDelayMs);
+        for (int i = 1; i <= attempts; i++) {
+            DatabaseHealth h = testConnection();
+            if (h.connected) {
+                AppLogger.info("DATABASE", "Connected to local MySQL on attempt " + i + "/" + attempts
+                        + " (" + h.serverVersion + ", " + h.latencyMs + "ms, " + h.sanitizedUrl + ")");
+                return true;
+            }
+            AppLogger.warn("DATABASE", "Waiting for MySQL (" + i + "/" + attempts + "): "
+                    + (h.errorMessage != null ? h.errorMessage : "not ready yet"));
+            if (i < attempts) {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        AppLogger.error("DATABASE", "MySQL did not become ready after " + attempts + " attempts.");
+        return false;
     }
 
     public static int getIdlePoolSize() {

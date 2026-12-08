@@ -155,46 +155,57 @@ public final class AppConfig {
         return Boolean.parseBoolean(value);
     }
 
+    public static String getDbHost() {
+        String envHost = System.getenv("DB_HOST");
+        if (envHost != null && !envHost.isBlank()) {
+            return envHost.trim();
+        }
+        return get("db.host", "WIFINEXUS_DB_HOST", "localhost");
+    }
+
+    public static boolean isLocalDockerMode() {
+        return getBoolean("docker.local.mode", "WIFINEXUS_DOCKER_LOCAL", false);
+    }
+
     public static String getDbUrl() {
         String explicit = get("db.url", "WIFINEXUS_DB_URL", "");
         if (!explicit.isBlank()) {
             return explicit;
         }
-        // Support Railway / cloud standard MYSQLHOST, MYSQLPORT, MYSQLDATABASE env vars automatically
-        String mysqlHost = System.getenv("MYSQLHOST");
-        if (mysqlHost != null && !mysqlHost.isBlank()) {
-            String mysqlPort = System.getenv("MYSQLPORT");
-            String port = (mysqlPort != null && !mysqlPort.isBlank()) ? mysqlPort.trim() : "3306";
-            String mysqlDb = System.getenv("MYSQLDATABASE");
-            String dbName = (mysqlDb != null && !mysqlDb.isBlank()) ? mysqlDb.trim() : "railway";
-            String sslMode = get("db.ssl.mode", "WIFINEXUS_DB_SSL_MODE", "PREFERRED");
-            return "jdbc:mysql://" + mysqlHost.trim() + ":" + port + "/" + dbName
-                    + "?sslMode=" + sslMode + "&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=8000&socketTimeout=20000";
+        // Standard local Docker Compose MySQL environment variables: DB_HOST, DB_PORT, DB_NAME
+        String dbHost = System.getenv("DB_HOST");
+        if (dbHost != null && !dbHost.isBlank()) {
+            String dbPort = System.getenv("DB_PORT");
+            String port = (dbPort != null && !dbPort.isBlank()) ? dbPort.trim() : "3306";
+            String dbNameEnv = System.getenv("DB_NAME");
+            String dbName = (dbNameEnv != null && !dbNameEnv.isBlank()) ? dbNameEnv.trim() : "wifinexus";
+            return "jdbc:mysql://" + dbHost.trim() + ":" + port + "/" + dbName
+                    + "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&autoReconnect=true&connectTimeout=10000&socketTimeout=30000";
         }
-        return "jdbc:mysql://localhost:3306/wifinexus?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=15000";
+        return "jdbc:mysql://localhost:3306/wifinexus?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&autoReconnect=true&connectTimeout=5000&socketTimeout=15000";
     }
 
     public static String getDbUser() {
+        String dbUserEnv = System.getenv("DB_USERNAME");
+        if (dbUserEnv != null && !dbUserEnv.isBlank()) {
+            return dbUserEnv.trim();
+        }
         String explicit = get("db.user", "WIFINEXUS_DB_USER", "");
         if (!explicit.isBlank()) {
             return explicit;
-        }
-        String mysqlUser = System.getenv("MYSQLUSER");
-        if (mysqlUser != null && !mysqlUser.isBlank()) {
-            return mysqlUser.trim();
         }
         return "wifinexus_user";
     }
 
     public static String getDbPassword() {
         load();
-        String envVal = System.getenv("WIFINEXUS_DB_PASSWORD");
-        if (envVal != null) {
-            return envVal;
+        String dbPassEnv = System.getenv("DB_PASSWORD");
+        if (dbPassEnv != null && !dbPassEnv.isEmpty()) {
+            return dbPassEnv;
         }
-        String mysqlPass = System.getenv("MYSQLPASSWORD");
-        if (mysqlPass != null && !mysqlPass.isBlank()) {
-            return mysqlPass;
+        String envVal = System.getenv("WIFINEXUS_DB_PASSWORD");
+        if (envVal != null && !envVal.isEmpty()) {
+            return envVal;
         }
         String propVal = properties.getProperty("db.password");
         return propVal != null ? propVal : "";

@@ -8,9 +8,8 @@
     const STORAGE_KEY_PUBLISHED = "wifinexus_last_published_url";
     const SESSION_KEY_TOKEN = "wifinexus_session_token";
     const SESSION_KEY_USER = "wifinexus_session_user";
-    const PRODUCTION_BACKEND_URL = "https://wifinexus-backend.onrender.com";
-    const IS_PRODUCTION_HTTPS = window.location.protocol === "https:"
-        && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+    const LOCAL_DOCKER_BACKEND_URL = "http://127.0.0.1:8085";
+    const IS_SERVED_BY_LOCAL_BACKEND = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
 
     const state = {
         connectionState: "CONNECTING", // CONNECTING | CONNECTED | DISCONNECTED | BACKEND_UNAVAILABLE
@@ -186,31 +185,29 @@
     }
 
     // =========================================================================
-    // BACKEND URL DISCOVERY (backend-config.json -> production HTTPS default)
+    // BACKEND URL DISCOVERY (Local Docker 127.0.0.1:8085 -> backend-config.json -> ?api=)
     // =========================================================================
     async function resolveBackendUrl() {
-        state.publishedBackendUrl = IS_PRODUCTION_HTTPS ? PRODUCTION_BACKEND_URL : "";
+        state.publishedBackendUrl = IS_SERVED_BY_LOCAL_BACKEND
+            ? window.location.origin
+            : LOCAL_DOCKER_BACKEND_URL;
         try {
             const resp = await fetch(`./backend-config.json?t=${Date.now()}`, { cache: "no-store" });
             if (resp.ok) {
                 const cfg = await resp.json();
                 const validPub = normalizeValidBackendUrl(cfg && cfg.apiBaseUrl);
-                if (validPub && (!IS_PRODUCTION_HTTPS || !isLocalHttpUrl(validPub))) {
+                if (validPub && !IS_SERVED_BY_LOCAL_BACKEND) {
                     state.publishedBackendUrl = validPub;
                 }
             }
         } catch (_) {
-            // Fall back to PRODUCTION_BACKEND_URL on HTTPS production
+            // Fall back to LOCAL_DOCKER_BACKEND_URL
         }
 
         const params = new URLSearchParams(window.location.search);
         const queryApi = normalizeValidBackendUrl(params.get("api"));
         if (queryApi) {
-            // On HTTPS production, never persist http://localhost into localStorage
-            // so normal visits always use the production Render HTTPS backend.
-            if (!IS_PRODUCTION_HTTPS || !isLocalHttpUrl(queryApi)) {
-                localStorage.setItem(STORAGE_KEY_URL, queryApi);
-            }
+            localStorage.setItem(STORAGE_KEY_URL, queryApi);
             state.backendUrl = queryApi;
             return state.backendUrl;
         }
@@ -218,8 +215,8 @@
         const lastPublished = localStorage.getItem(STORAGE_KEY_PUBLISHED) || "";
         let customUrl = normalizeValidBackendUrl(localStorage.getItem(STORAGE_KEY_URL) || "");
 
-        // Purge any unintended localhost override when running on production GitHub Pages HTTPS
-        if (IS_PRODUCTION_HTTPS && isLocalHttpUrl(customUrl)) {
+        // Purge any obsolete external Render URL previously cached in localStorage
+        if (/onrender\.com/i.test(customUrl)) {
             localStorage.removeItem(STORAGE_KEY_URL);
             customUrl = "";
         }
@@ -231,7 +228,7 @@
             return state.backendUrl;
         }
 
-        state.backendUrl = customUrl || state.publishedBackendUrl || (IS_PRODUCTION_HTTPS ? PRODUCTION_BACKEND_URL : "");
+        state.backendUrl = customUrl || state.publishedBackendUrl || LOCAL_DOCKER_BACKEND_URL;
         return state.backendUrl;
     }
 
@@ -309,7 +306,7 @@
             return data;
         } catch (err) {
             if (err && err.name === "AbortError") {
-                const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s waiting for ${base}${path} (Render free tier may be waking from sleep).`);
+                const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s waiting for Local Docker Java backend (${base}${path}).`);
                 timeoutErr.errorCategory = "TIMEOUT";
                 timeoutErr.isNetworkError = true;
                 throw timeoutErr;
@@ -1193,28 +1190,42 @@
         $("logoutBtn").classList.toggle("hidden", !state.authenticated);
 
         const banner = $("modeBanner");
-        if (connected && state.authenticated) {
-            const bridgeNote = state.overview && state.overview.cloudMode
-                ? (state.overview.bridgeConnected
-                        ? ` · Laptop Bridge CONNECTED (${esc(state.overview.bridgeHost)})`
-                        : " · Laptop Bridge OFFLINE (Cloud Java API & MySQL active 24/7)")
-                : " · Direct Local Java Backend";
-            banner.className = "mode-banner mode-banner-live";
-            banner.querySelector(".mode-banner-text").innerHTML =
-                `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Live Java 21 REST Backend + Persistent MySQL${bridgeNote}.`;
-        } else if (connected && !state.authenticated) {
-            banner.className = "mode-banner mode-banner-warn";
-            banner.querySelector(".mode-banner-text").innerHTML =
-                `<strong>CONNECTED (${esc(state.backendUrl)}):</strong> Sign in with your MySQL administrator account to operate WIFINEXUS.`;
-        } else if (connecting) {
-            banner.className = "mode-banner mode-banner-warn";
-            banner.querySelector(".mode-banner-text").innerHTML =
-                `<strong>CONNECTING TO ${esc(state.backendUrl || "BACKEND")}...</strong> Waiting for Java 21 backend (Render free tier may take 30&ndash;60s on cold start).`;
-        } else {
-            const retryText = state.reconnectCountdown > 0 ? ` Auto-retrying in ${state.reconnectCountdown}s...` : "";
-            banner.className = "mode-banner mode-banner-error";
-            banner.querySelector(".mode-banner-text").innerHTML =
-                `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> ${esc(state.lastErrorMessage || "Cannot reach deployed Java API.")}${retryText}`;
+        if (banner) {
+            const bannerText = banner.querySelector(".mode-banner-text");
+            if (connected && state.authenticated) {
+                const scanNote = state.network && state.network.autoScanRunning
+                    ? ` · Auto-Scan ON (${state.network.autoScanIntervalSeconds || 30}s)`
+                    : "";
+                const bridgeNote = state.overview && state.overview.cloudMode
+                    ? (state.overview.bridgeConnected
+                            ? ` · Laptop Bridge ONLINE (${esc(state.overview.bridgeHost)})`
+                            : " · Laptop Bridge OFFLINE")
+                    : " · LOCAL DOCKER SERVER · Local MySQL 8";
+                banner.className = "mode-banner mode-banner-live";
+                if (bannerText) {
+                    bannerText.innerHTML =
+                        `<strong>LOCAL DOCKER SERVER (${esc(state.backendUrl)}):</strong> JAVA BACKEND CONNECTED + LOCAL MYSQL CONNECTED${bridgeNote}${scanNote}.`;
+                }
+            } else if (connected && !state.authenticated) {
+                banner.className = "mode-banner mode-banner-warn";
+                if (bannerText) {
+                    bannerText.innerHTML =
+                        `<strong>LOCAL DOCKER SERVER (${esc(state.backendUrl)}):</strong> JAVA BACKEND CONNECTED · Sign in with your Local MySQL administrator account.`;
+                }
+            } else if (connecting) {
+                banner.className = "mode-banner mode-banner-warn";
+                if (bannerText) {
+                    bannerText.innerHTML =
+                        `<strong>CONNECTING TO LOCAL DOCKER SERVER (${esc(state.backendUrl || "http://127.0.0.1:8085")})...</strong> Checking Java 21 backend &amp; Local MySQL health.`;
+                }
+            } else {
+                const retryText = state.reconnectCountdown > 0 ? ` Auto-retrying in ${state.reconnectCountdown}s...` : "";
+                banner.className = "mode-banner mode-banner-error";
+                if (bannerText) {
+                    bannerText.innerHTML =
+                        `<strong>BACKEND UNAVAILABLE (${esc(state.backendUrl || "not configured")}):</strong> ${esc(state.lastErrorMessage || "Start local Docker stack with ./start-wifinexus-docker.sh.")}${retryText}`;
+                }
+            }
         }
 
         if (connected && state.authenticated && state.overview) {
@@ -1264,38 +1275,38 @@
         const connected = state.connectionState === "CONNECTED" && h;
         const connecting = state.connectionState === "CONNECTING";
 
-        setText("authBackendBadge", connected ? "BACKEND: CONNECTED" : (connecting ? "BACKEND: CONNECTING..." : "BACKEND: UNAVAILABLE"));
+        setText("authBackendBadge", connected ? "JAVA BACKEND: CONNECTED" : (connecting ? "JAVA BACKEND: CONNECTING..." : "JAVA BACKEND: UNAVAILABLE"));
         setClass("authBackendBadge", "badge " + (connected ? "badge-green" : (connecting ? "badge-amber" : "badge-danger")));
 
         setText("authDbBadge", connected
-            ? (h.databaseConnected ? `MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "MYSQL: DISCONNECTED")
-            : "MYSQL: UNKNOWN");
+            ? (h.databaseConnected ? `LOCAL MYSQL: CONNECTED (${h.databaseLatencyMs} ms)` : "LOCAL MYSQL: DISCONNECTED")
+            : "LOCAL MYSQL: UNKNOWN");
         setClass("authDbBadge", "badge " + (connected ? (h.databaseConnected ? "badge-green" : "badge-danger") : "badge-muted"));
 
         if (connected && h.cloudMode) {
-            setText("authBridgeBadge", h.bridgeConnected ? "BRIDGE: CONNECTED" : "BRIDGE: OFFLINE");
+            setText("authBridgeBadge", h.bridgeConnected ? "LAPTOP BRIDGE: ONLINE" : "LAPTOP BRIDGE: OFFLINE");
             setClass("authBridgeBadge", "badge " + (h.bridgeConnected ? "badge-green" : "badge-amber"));
         } else {
-            setText("authBridgeBadge", connected ? "BRIDGE: DIRECT" : "BRIDGE: UNKNOWN");
+            setText("authBridgeBadge", connected ? "LOCAL DOCKER SERVER" : "LAPTOP BRIDGE: UNKNOWN");
             setClass("authBridgeBadge", "badge " + (connected ? "badge-cyan" : "badge-muted"));
         }
 
         setText("authEspBadge", connected
-            ? (h.esp32Connected ? "ESP32: CONNECTED" : "ESP32: DISCONNECTED")
+            ? (h.esp32Connected ? "ESP32: ONLINE" : "ESP32: OFFLINE")
             : "ESP32: UNKNOWN");
         setClass("authEspBadge", "badge " + (connected ? (h.esp32Connected ? "badge-green" : "badge-amber") : "badge-muted"));
 
         toggleClass("authUnavailableHelp", "hidden", Boolean(connected || connecting));
         if (state.lastErrorMessage) {
-            setHtml("authErrorDetail", `${esc(state.lastErrorMessage)} (Target: <code id="authFailedUrl">${esc(state.backendUrl || "not configured")}</code>). `);
+            setHtml("authErrorDetail", `${esc(state.lastErrorMessage)} (Target: <code id="authFailedUrl">${esc(state.backendUrl || "http://127.0.0.1:8085")}</code>). `);
         } else {
-            setHtml("authErrorDetail", `Could not reach the deployed Render Java REST API at <code id="authFailedUrl">${esc(state.backendUrl || "not configured")}</code>.`);
+            setHtml("authErrorDetail", `Could not reach the Local Docker Java 21 backend at <code id="authFailedUrl">${esc(state.backendUrl || "http://127.0.0.1:8085")}</code>.`);
         }
 
         const needsSetup = Boolean(connected && h.databaseConnected && h.hasAnyAdmin === false);
         toggleClass("setupForm", "hidden", !needsSetup);
         toggleClass("loginForm", "hidden", needsSetup);
-        setText("authPanelTitle", needsSetup ? "Initial Cloud Admin Setup" : "WIFINEXUS Administrator Sign-In");
+        setText("authPanelTitle", needsSetup ? "Initial Local MySQL Admin Setup" : "WIFINEXUS Local Docker Sign-In");
         setDisabled("loginSubmitBtn", !connected);
     }
 
@@ -2154,15 +2165,12 @@
             const validUrl = normalizeValidBackendUrl(raw);
             const fb = $("connectModalFeedback");
             if (!validUrl) {
-                if (fb) fb.textContent = "Enter a valid https:// Render URL or http://127.0.0.1:8085 (not a github.io URL).";
+                if (fb) fb.textContent = "Enter http://127.0.0.1:8085 (Local Docker) or a private https:// tunnel URL (not a github.io URL).";
                 return;
             }
             if (fb) fb.textContent = "Testing live /api/health endpoint...";
             state.backendUrl = validUrl;
-            // On HTTPS production, only persist HTTPS custom URLs (never make localhost sticky)
-            if (!IS_PRODUCTION_HTTPS || !isLocalHttpUrl(validUrl)) {
-                localStorage.setItem(STORAGE_KEY_URL, validUrl);
-            }
+            localStorage.setItem(STORAGE_KEY_URL, validUrl);
             const ok = await probeBackendAndSync();
             if (ok) {
                 toggleClass("connectModal", "hidden", true);

@@ -44,7 +44,7 @@ public class Main {
         AppLogger.info("MAIN", "Starting WIFINEXUS Corporate Wi-Fi Security System" + modeLabel);
         AppLogger.info("MAIN", "Configuration source: " + AppConfig.getConfigSourceDescription());
 
-        // Register clean shutdown hook for TCP server, Web API, SOC Dashboard, bridge agent, and scanner threads
+        // Register clean shutdown hook for TCP server, Web API, SOC Dashboard, bridge agent, scanner, and JDBC pool
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             AppLogger.info("MAIN", "Shutdown signal received. Stopping WIFINEXUS services...");
             LiveConnectedDeviceManager.stop();
@@ -54,6 +54,7 @@ public class Main {
             SocDashboardServer.stopServer();
             WifinexusWebApiServer.stopServer();
             WifinexusTcpServer.stopServer();
+            DatabaseConnection.clearPool();
         }, "WIFINEXUS-SHUTDOWN"));
 
         if (bridgeMode) {
@@ -82,7 +83,8 @@ public class Main {
             if (!AppConfig.isCloudMode()) {
                 WifinexusTcpServer.startServer();
             }
-            Thread cloudInit = new Thread(() -> {
+            Thread backendInit = new Thread(() -> {
+                DatabaseConnection.waitForDatabaseReady(30, 2000L);
                 DatabaseConnection.ensureSchemaReady();
                 bootstrapInitialAdminIfConfigured();
                 AccessControlService.reloadController();
@@ -95,10 +97,11 @@ public class Main {
                 if (!AppConfig.isCloudMode() && AppConfig.isAutoScanEnabled()) {
                     NetworkDeviceScanner.startAutoScan(AppConfig.getAutoScanIntervalSeconds(), "auto", null);
                 }
-            }, "WIFINEXUS-CLOUD-INIT");
-            cloudInit.setDaemon(true);
-            cloudInit.start();
-            AppLogger.info("MAIN", "Headless backend services started (cloudMode=" + AppConfig.isCloudMode()
+            }, "WIFINEXUS-BACKEND-INIT");
+            backendInit.setDaemon(true);
+            backendInit.start();
+            AppLogger.info("MAIN", "Headless backend services started (localDocker=" + AppConfig.isLocalDockerMode()
+                    + ", cloudMode=" + AppConfig.isCloudMode()
                     + ", port=" + AppConfig.getWebApiPort() + "). Press Ctrl+C to stop.");
             try {
                 Thread.sleep(Long.MAX_VALUE);

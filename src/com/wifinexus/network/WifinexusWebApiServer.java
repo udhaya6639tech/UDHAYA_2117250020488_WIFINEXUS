@@ -379,12 +379,65 @@ public final class WifinexusWebApiServer {
 
     private static void handleRoot(HttpExchange ex) throws IOException {
         if (handleCorsAndPreflight(ex)) return;
-        String path = ex.getRequestURI().getPath();
-        if (!"/".equals(path) && !path.isEmpty()) {
-            sendJson(ex, 404, "{\"error\":\"Endpoint not found: " + path.replace("\"", "") + "\"}");
+        String rawPath = ex.getRequestURI().getPath();
+        if (rawPath == null || rawPath.isEmpty() || "/".equals(rawPath)) {
+            rawPath = "/index.html";
+        }
+        if (rawPath.startsWith("/api/")) {
+            sendJson(ex, 404, "{\"error\":\"Endpoint not found: " + rawPath.replace("\"", "") + "\"}");
             return;
         }
-        sendJson(ex, 200, "{\"service\":\"WIFINEXUS Cloud REST API\",\"version\":\"2.5.0\",\"health\":\"/api/health\",\"frontend\":\"https://udhaya6639tech.github.io/UDHAYA_2117250020488_WIFINEXUS/\"}");
+        // Serve local web/ dashboard directly from http://127.0.0.1:8085/ (zero external cloud dependency)
+        java.nio.file.Path webRoot = resolveWebStaticRoot();
+        if (webRoot != null) {
+            String rel = rawPath.startsWith("/") ? rawPath.substring(1) : rawPath;
+            java.nio.file.Path target = webRoot.resolve(rel).normalize();
+            if (target.startsWith(webRoot) && java.nio.file.Files.isRegularFile(target)) {
+                byte[] bytes = java.nio.file.Files.readAllBytes(target);
+                ex.getResponseHeaders().set("Content-Type", detectContentType(rel));
+                ex.sendResponseHeaders(200, bytes.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(bytes);
+                }
+                return;
+            }
+        }
+        if ("/index.html".equals(rawPath)) {
+            sendJson(ex, 200, "{\"service\":\"WIFINEXUS Local Docker Java 21 REST API\",\"version\":\"2.5.0\",\"health\":\"/api/health\"}");
+            return;
+        }
+        sendJson(ex, 404, "{\"error\":\"Resource not found: " + rawPath.replace("\"", "") + "\"}");
+    }
+
+    private static java.nio.file.Path resolveWebStaticRoot() {
+        java.nio.file.Path cwdWeb = java.nio.file.Paths.get("web").toAbsolutePath().normalize();
+        if (java.nio.file.Files.isDirectory(cwdWeb)) {
+            return cwdWeb;
+        }
+        java.nio.file.Path appWeb = java.nio.file.Paths.get("/app/web").toAbsolutePath().normalize();
+        if (java.nio.file.Files.isDirectory(appWeb)) {
+            return appWeb;
+        }
+        java.nio.file.Path base = AppConfig.resolveProjectBaseDir();
+        if (base != null) {
+            java.nio.file.Path projWeb = base.resolve("web").toAbsolutePath().normalize();
+            if (java.nio.file.Files.isDirectory(projWeb)) {
+                return projWeb;
+            }
+        }
+        return null;
+    }
+
+    private static String detectContentType(String relPath) {
+        String lower = relPath.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".html")) return "text/html; charset=utf-8";
+        if (lower.endsWith(".js")) return "application/javascript; charset=utf-8";
+        if (lower.endsWith(".css")) return "text/css; charset=utf-8";
+        if (lower.endsWith(".json")) return "application/json; charset=utf-8";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        return "application/octet-stream";
     }
 
     private static void handleHealth(HttpExchange ex) throws IOException {
@@ -400,24 +453,31 @@ public final class WifinexusWebApiServer {
             }
             boolean hasAdmin = db.connected && AdminManager.hasAnyAdmin();
             boolean cloud = AppConfig.isCloudMode();
+            boolean localDocker = AppConfig.isLocalDockerMode();
             boolean bridgeOnline = BridgeRelayState.isBridgeOnline();
             BridgeRelayState.BridgeTelemetry bt = bridgeOnline ? BridgeRelayState.getLatestTelemetry() : null;
             boolean tcpRunning = cloud ? (bt != null && bt.tcpServerRunning) : WifinexusTcpServer.isRunning();
             boolean espConnected = cloud ? (bt != null && bt.esp32Connected) : WifinexusTcpServer.isEsp32Connected();
+            String modeName = localDocker
+                    ? "LOCAL_DOCKER_SERVER"
+                    : (cloud ? "LOCAL_DOCKER_BRIDGE" : "LOCAL_JAVA_BACKEND");
 
             String json = "{"
-                    + "\"mode\":" + q(cloud ? "CLOUD_DOCKER_BACKEND" : "LIVE_BACKEND") + ","
+                    + "\"mode\":" + q(modeName) + ","
+                    + "\"localDockerMode\":" + localDocker + ","
                     + "\"cloudMode\":" + cloud + ","
                     + "\"backendStatus\":\"CONNECTED\","
                     + "\"version\":\"2.5.0\","
                     + "\"authRequired\":true,"
                     + "\"databaseConnected\":" + db.connected + ","
+                    + "\"databaseHost\":" + q(AppConfig.getDbHost()) + ","
                     + "\"databaseLatencyMs\":" + db.latencyMs + ","
                     + "\"hasAnyAdmin\":" + hasAdmin + ","
                     + "\"bridgeConnected\":" + bridgeOnline + ","
                     + "\"bridgeHost\":" + q(bt != null ? bt.agentHost : "") + ","
                     + "\"tcpServerRunning\":" + tcpRunning + ","
                     + "\"esp32Connected\":" + espConnected + ","
+                    + "\"autoScanRunning\":" + NetworkDeviceScanner.isAutoScanRunning() + ","
                     + "\"serverTime\":" + q(Instant.now().toString())
                     + "}";
             sendJson(ex, 200, json);
@@ -1272,16 +1332,29 @@ public final class WifinexusWebApiServer {
                 return;
             }
 
+            // Manual ALERT creates a persistent test alert in local MySQL so the alarm stays tracked until resolved
+            if ("ALERT".equals(command)) {
+                String espIpForAlert = WifinexusTcpServer.getConnectedEsp32Ip() != null
+                        ? WifinexusTcpServer.getConnectedEsp32Ip()
+                        : "ESP32-MANUAL";
+                SecurityAlertManager.generateAlert(
+                        espIpForAlert,
+                        "MANUAL TEST ALERT",
+                        "Manual ALERT triggered by administrator '" + actor + "' via ESP32 Controls"
+                );
+            }
+
+            // PING performs a real bidirectional hardware probe using ESP32 STATUS telemetry (returns response + latency)
+            String wireCommand = "PING".equals(command) ? "STATUS" : command;
             WifinexusTcpServer.CommandExecutionResult res =
-                    WifinexusTcpServer.sendCommandWithAck(command, "MANUAL_WEB:" + actor);
+                    WifinexusTcpServer.sendCommandWithAck(wireCommand, "MANUAL_WEB:" + actor + ":" + command);
             if (!res.sent) {
                 sendJson(ex, 503, "{\"sent\":false,\"acknowledged\":false,\"connected\":false,"
                         + "\"deliveryStatus\":" + q(res.deliveryStatus) + ","
                         + "\"error\":" + q(res.errorDetails != null ? res.errorDetails : "Failed to transmit command to ESP32 socket.") + "}");
                 return;
             }
-            boolean requiresAck = !"PING".equals(command);
-            if (requiresAck && !res.acknowledged) {
+            if (!res.acknowledged) {
                 sendJson(ex, 504, "{\"sent\":true,\"acknowledged\":false,\"connected\":true,"
                         + "\"commandId\":" + res.commandId + ","
                         + "\"command\":" + q(command) + ","
@@ -1292,7 +1365,8 @@ public final class WifinexusWebApiServer {
             }
             AppLogger.security("WEB-ESP32", "Web admin '" + actor + "' command " + command
                     + " -> " + res.deliveryStatus + " (" + res.esp32Ip
-                    + (res.ackMessage != null ? ", ack=" + res.ackMessage : "") + ")");
+                    + (res.ackMessage != null ? ", ack=" + res.ackMessage : "")
+                    + ", latency=" + res.latencyMs + "ms)");
             sendJson(ex, 200, "{"
                     + "\"sent\":true,"
                     + "\"acknowledged\":" + res.acknowledged + ","

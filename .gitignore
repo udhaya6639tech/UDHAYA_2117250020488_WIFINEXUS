@@ -16,12 +16,15 @@ wifinexus_config.h
 *.key
 *.crt
 
-# Build outputs, caches, and generated artifacts
+# Build outputs, caches, backups, and generated artifacts
 bin/
 dist/
 build/
 build_jar_tmp/
 deliverables/
+backups/
+docker/mysql/init/*.sql
+docker/mysql/init/*.sql.gz
 android-companion/build/
 *.class
 *.apk

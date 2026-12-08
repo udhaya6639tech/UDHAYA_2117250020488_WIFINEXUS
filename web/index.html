@@ -123,18 +123,18 @@
                     </div>
 
                     <div id="authUnavailableHelp" class="info-callout hidden">
-                        <strong>BACKEND CONNECTION STATUS:</strong>
-                        <span id="authErrorDetail">Could not reach the deployed Render Java REST API at <code id="authFailedUrl">-</code>.</span>
-                        Render free-tier instances can take 30&ndash;60 seconds to wake from sleep &mdash; automatic reconnection is active.
-                        You can also configure a custom HTTPS or local Java backend URL under <strong>Backend Settings</strong>.
+                        <strong>LOCAL DOCKER SERVER STATUS:</strong>
+                        <span id="authErrorDetail">Could not reach the Local Docker Java 21 backend at <code id="authFailedUrl">http://127.0.0.1:8085</code>.</span>
+                        Start your Ubuntu local Docker stack with <code>./start-wifinexus-docker.sh</code> (or open <code>http://127.0.0.1:8085/</code> directly on your laptop).
+                        For remote HTTPS access, configure a secure HTTPS tunnel URL under <strong>Backend Settings</strong>.
                         No simulated or demo data is ever displayed.
                     </div>
 
-                    <!-- Initial Cloud Admin Setup Form (only shown when MySQL admins table is empty) -->
+                    <!-- Initial Local Admin Setup Form (only shown when local MySQL admins table is empty) -->
                     <form id="setupForm" class="form-group hidden" style="gap:12px;">
                         <div class="info-callout">
-                            <strong>First-Time Cloud Database Setup:</strong>
-                            Connected to your live MySQL database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
+                            <strong>First-Time Local MySQL Setup:</strong>
+                            Connected to your Local Docker MySQL 8 database, which currently has 0 administrator accounts. Create your initial administrator account below (password must be at least 8 characters, hashed with PBKDF2-SHA256).
                         </div>
                         <div class="form-group">
                             <label for="setupUsername">New Administrator Username</label>
@@ -1194,15 +1194,15 @@
                 <button class="icon-btn" data-close-modal="connectModal">&times;</button>
             </div>
             <p class="muted-text">
-                Enter the permanent HTTPS URL of your deployed Render Docker backend (e.g. <code>https://wifinexus-backend.onrender.com</code>) or a local Java backend URL (<code>http://127.0.0.1:8085</code>) when testing locally. Do not enter a GitHub Pages URL.
+                Enter your Local Docker Java backend URL (<code>http://127.0.0.1:8085</code>) or a private HTTPS tunnel URL (e.g. Tailscale/Cloudflare Tunnel) if accessing remotely. Do not enter a GitHub Pages URL or expose local MySQL port 3306 publicly.
             </p>
             <div class="form-group">
-                <label for="backendUrlInput">Backend API Base URL</label>
-                <input id="backendUrlInput" type="url" class="input-control" placeholder="https://wifinexus-backend.onrender.com">
+                <label for="backendUrlInput">Local Docker / HTTPS Backend API Base URL</label>
+                <input id="backendUrlInput" type="url" class="input-control" placeholder="http://127.0.0.1:8085">
             </div>
             <div id="connectModalFeedback" class="form-feedback"></div>
             <div class="btn-row end">
-                <button id="useDefaultBackendBtn" class="btn btn-secondary">Use Published Config</button>
+                <button id="useDefaultBackendBtn" class="btn btn-secondary">Use Local Docker Default</button>
                 <button id="testConnectBtn" class="btn btn-primary">Save &amp; Test Connection</button>
             </div>
         </div>
@@ -1348,6 +1348,6 @@
 
     <div id="toast" class="toast hidden" role="alert"></div>
 
-    <script src="./app.js?v=11"></script>
+    <script src="./app.js?v=12"></script>
 </body>
 </html>

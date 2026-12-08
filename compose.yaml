@@ -1,0 +1,176 @@
+# WIFINEXUS 24/7 Local Docker Stack (Ubuntu Host)
+# - Zero Render, Zero TiDB Cloud, Zero External Cloud Database Dependencies
+# - Persistent Docker named volume ensures database records survive container restarts & rebuilds
+# - Automatic restart after crashes and Ubuntu reboot (requires: sudo systemctl enable --now docker)
+
+name: wifinexus
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: wifinexus-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-wifinexus}
+      MYSQL_USER: ${DB_USERNAME:-wifinexus_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      TZ: ${TZ:-Asia/Kolkata}
+    ports:
+      # Localhost-only optional access on 3307 (avoids conflict with host MySQL on 3306; NEVER exposed publicly)
+      - "127.0.0.1:${LOCAL_MYSQL_PORT:-3307}:3306"
+    volumes:
+      - wifinexus_mysql_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max-connections=100
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    networks:
+      - wifinexus-net
+
+  wifinexus-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: wifinexus-backend:local
+    container_name: wifinexus-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      WIFINEXUS_DOCKER_LOCAL: "true"
+      WIFINEXUS_CLOUD_MODE: ${WIFINEXUS_CLOUD_MODE:-false}
+      WIFINEXUS_WEB_API_ENABLED: "true"
+      WIFINEXUS_SOC_WEB_ENABLED: "false"
+      WIFINEXUS_WEB_API_HOST: "0.0.0.0"
+      WIFINEXUS_WEB_API_PORT: "8085"
+      WIFINEXUS_TCP_PORT: "5000"
+      WIFINEXUS_AUTO_SCAN_ENABLED: ${WIFINEXUS_AUTO_SCAN_ENABLED:-false}
+      WIFINEXUS_AUTO_SCAN_INTERVAL_SECONDS: "30"
+      WIFINEXUS_WEB_API_ALLOWED_ORIGINS: "https://udhaya6639tech.github.io,http://127.0.0.1:8085,http://localhost:8085,http://127.0.0.1,http://localhost"
+      WIFINEXUS_AP_MODE: "monitoring_only"
+      WIFINEXUS_AP_NAME: "Samsung Galaxy A16 5G Mobile Hotspot"
+      WIFINEXUS_AP_SSID: "UV"
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-wifinexus}
+      DB_USERNAME: ${DB_USERNAME:-wifinexus_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      WIFINEXUS_BRIDGE_TOKEN: ${WIFINEXUS_BRIDGE_TOKEN:-}
+      TZ: ${TZ:-Asia/Kolkata}
+    ports:
+      # Local Web Dashboard & Java REST API
+      - "127.0.0.1:8085:8085"
+      # ESP32-WROOM-32 hardware TCP port 5000 on local hotspot network
+      - "0.0.0.0:5000:5000"
+    volumes:
+      - ./logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/api/health | grep -q '\"databaseConnected\":true'"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 15s
+    networks:
+      - wifinexus-net
+
+  monitoring:
+    image: alpine:3.20
+    container_name: wifinexus-monitor
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      wifinexus-backend:
+        condition: service_started
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - ./logs:/logs
+    command:
+      - /bin/sh
+      - -c
+      - |
+        apk add --no-cache curl tzdata >/dev/null 2>&1
+        echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [MONITOR] WIFINEXUS local Docker health monitor started." | tee -a /logs/docker-monitor.log
+        PREV_STATE="INIT"
+        while true; do
+          TS="$$(date '+%Y-%m-%d %H:%M:%S')"
+          RESP="$$(curl -fsS --max-time 8 http://wifinexus-backend:8085/api/health 2>/dev/null || true)"
+          if echo "$$RESP" | grep -q '"backendStatus":"CONNECTED"' && echo "$$RESP" | grep -q '"databaseConnected":true'; then
+            ESP="OFFLINE"
+            echo "$$RESP" | grep -q '"esp32Connected":true' && ESP="ONLINE"
+            CUR_STATE="HEALTHY:ESP32=$${ESP}"
+            if [ "$$CUR_STATE" != "$$PREV_STATE" ]; then
+              echo "[$$TS] [MONITOR] RECOVERED/HEALTHY: Java Backend=UP, Local MySQL=CONNECTED, ESP32=$$ESP" | tee -a /logs/docker-monitor.log
+              PREV_STATE="$$CUR_STATE"
+            fi
+          else
+            CUR_STATE="UNHEALTHY"
+            echo "[$$TS] [MONITOR] ALERT: Backend or Local MySQL health check FAILED! Raw: $${RESP:-UNREACHABLE}" | tee -a /logs/docker-monitor.log
+            PREV_STATE="$$CUR_STATE"
+          fi
+          sleep 30
+        done
+    networks:
+      - wifinexus-net
+
+  mysql-backup:
+    image: mysql:8.0
+    container_name: wifinexus-mysql-backup
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_NAME: ${DB_NAME:-wifinexus}
+      DB_USERNAME: ${DB_USERNAME:-wifinexus_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - ./backups/mysql:/backups
+      - ./logs:/logs
+    command:
+      - /bin/bash
+      - -c
+      - |
+        echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [BACKUP] Daily MySQL backup service started (interval=$${BACKUP_INTERVAL_SECONDS}s)." | tee -a /logs/mysql-backup.log
+        while true; do
+          TS="$$(date '+%Y%m%d_%H%M%S')"
+          OUT="/backups/$${DB_NAME}_$${TS}.sql.gz"
+          TMP="$${OUT}.tmp"
+          if MYSQL_PWD="$$DB_PASSWORD" mysqldump -h "$$DB_HOST" -u "$$DB_USERNAME" \
+               --single-transaction --routines --triggers --no-tablespaces "$$DB_NAME" \
+               | gzip -9 > "$$TMP" && [ -s "$$TMP" ]; then
+            mv "$$TMP" "$$OUT"
+            SIZE="$$(du -h "$$OUT" | awk '{print $$1}')"
+            echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [BACKUP] SUCCESS: $$OUT ($$SIZE)" | tee -a /logs/mysql-backup.log
+          else
+            rm -f "$$TMP"
+            echo "[$$(date '+%Y-%m-%d %H:%M:%S')] [BACKUP] FAILED: Could not dump database $$DB_NAME" | tee -a /logs/mysql-backup.log
+          fi
+          sleep "$$BACKUP_INTERVAL_SECONDS"
+        done
+    networks:
+      - wifinexus-net
+
+volumes:
+  wifinexus_mysql_data:
+    name: wifinexus_mysql_data
+
+networks:
+  wifinexus-net:
+    name: wifinexus-net
+    driver: bridge
